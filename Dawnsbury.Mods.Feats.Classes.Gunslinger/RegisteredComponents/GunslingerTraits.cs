@@ -37,5 +37,10 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger.RegisteredComponents
         /// A technical trait for parry
         /// </summary>
         public static readonly Trait TemporaryParry = ModManager.RegisterTrait("Temporary Parry", new TraitProperties("Temporary Parry", false));
+
+        /// <summary>
+        /// A technical trait for DriftersWakeTarget
+        /// </summary>
+        public static readonly Trait DriftersWakeTarget = ModManager.RegisterTrait("Drifters Wake Target", new TraitProperties("Drifters Wake Target", false));
     }
 }

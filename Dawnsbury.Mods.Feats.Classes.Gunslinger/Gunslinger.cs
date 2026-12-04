@@ -214,7 +214,7 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger
                             }
                         });
                     }
-                    else if (creature.Level >= 11)
+                    if (creature.Level >= 11)
                     {
                         creature.AddQEffect(new QEffect("Blast Dodger", "When you roll a success on a Reflex save, you get a critical success instead.")
                         {

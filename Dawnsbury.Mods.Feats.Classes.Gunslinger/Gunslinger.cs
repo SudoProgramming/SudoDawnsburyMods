@@ -540,6 +540,49 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger
 
             yield return slingersReadiness;
 
+            Feat practicedReloads = new TrueFeat(GunslingerFeatNames.PracticedReloads, 10, "You've mastered the reloading techniques and methods usually practiced by only the most dedicated firearm professionals.", "You gain the slinger's reload for the way you selected with Gunslinger's Dedication.", [])
+                .WithAvailableAsArchetypeFeat(GunslingerTraits.Gunslinger);
+            practicedReloads.WithRulesTextCreator((CharacterSheet sheet) =>
+            {
+                CalculatedCharacterSheetValues values = sheet.Calculated;
+
+                if (values.HasFeat(GunslingerFeatNames.WayOfTheDrifterDedication))
+                {
+                    return wayOfTheDrifter.SlingersReloadRulesText;
+                }
+                else if (values.HasFeat(GunslingerFeatNames.WayOfThePistoleroDedication))
+                {
+                    return wayOfThePistolero.SlingersReloadRulesText;
+                }
+                else if (values.HasFeat(GunslingerFeatNames.WayOfTheSniperDedication))
+                {
+                    return wayOfTheSniper.SlingersReloadRulesText;
+                }
+                else if (values.HasFeat(GunslingerFeatNames.WayOfTheVanguardDedication))
+                {
+                    return wayOfTheVanguard.SlingersReloadRulesText;
+                }
+
+                return null;
+            });
+            GunslingerWayExtensions.AddDrifersReloadingStrikeLogic(practicedReloads, true);
+            GunslingerWayExtensions.AddPistolerosRaconteursReloadLogic(practicedReloads, true);
+            GunslingerWayExtensions.AddSnipersCoveredReloadLogic(practicedReloads, true);
+            GunslingerWayExtensions.AddVanguardClearAPathLogic(practicedReloads, true);
+
+            yield return practicedReloads;
+
+            Feat eagleEye = new TrueFeat(GunslingerFeatNames.EagleEye, 12, "Your practice with crossbows and firearms has sharpened your attention to detail.", "{b}Prerequisites{/b} expert in Perception\n\nYou become a master in Perception.", [])
+                .WithAvailableAsArchetypeFeat(GunslingerTraits.Gunslinger);
+
+            eagleEye.WithPrerequisite((CalculatedCharacterSheetValues values) => values.GetProficiency(Trait.Perception) >= Proficiency.Expert, "master in Deception");
+            eagleEye.WithOnSheet((CalculatedCharacterSheetValues sheet) =>
+            {
+                sheet.SetProficiency(Trait.Perception, Proficiency.Master);
+            });
+
+            yield return eagleEye;
+
             foreach (Feat feat in ArchetypeFeats.CreateBasicAndAdvancedMulticlassFeatGrantingArchetypeFeats(GunslingerTraits.Gunslinger, "Shooting"))
             {
                 yield return feat;

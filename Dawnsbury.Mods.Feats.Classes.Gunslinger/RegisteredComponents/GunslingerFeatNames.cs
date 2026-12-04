@@ -304,6 +304,16 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger.RegisteredComponents
         public static readonly FeatName SlingersReadiness = ModManager.RegisterFeatName("Slinger's Readiness", "Slinger's Readiness");
 
         /// <summary>
+        /// The archetype's Practiced Reloads Feat Name
+        /// </summary>
+        public static readonly FeatName PracticedReloads = ModManager.RegisterFeatName("Practiced Reloads", "Practiced Reloads");
+
+        /// <summary>
+        /// The archetype's Eagle Eye Feat Name
+        /// </summary>
+        public static readonly FeatName EagleEye = ModManager.RegisterFeatName("Eagle Eye", "Eagle Eye");
+
+        /// <summary>
         /// A technical feat for rolling Stealth for Initiative as a Sniper Gunslinger
         /// </summary>
         public static readonly FeatName GunslingerSniperStealthInitiative = ModManager.RegisterFeatName("Gunslinger Sniper Stealth Init", "Stealth for Initiative");

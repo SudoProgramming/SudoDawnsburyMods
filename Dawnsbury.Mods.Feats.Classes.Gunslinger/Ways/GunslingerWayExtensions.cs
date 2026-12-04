@@ -90,48 +90,58 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger.Ways
         {
             Feat drifterFeat = driftersWay.Feat;
             // Adds a permanent effect for the Reloading Strike action
-            drifterFeat.WithPermanentQEffect("Reload and melee Strike", delegate (QEffect self)
+            AddDrifersReloadingStrikeLogic(drifterFeat);
+        }
+
+        public static void AddDrifersReloadingStrikeLogic(Feat drifterFeat, bool asDedication = false)
+        {
+            drifterFeat.WithOnCreature((CalculatedCharacterSheetValues sheet, Creature owner) =>
             {
-                self.ProvideStrikeModifier = (Item item) =>
+                if (!asDedication || sheet.HasFeat(GunslingerFeatNames.WayOfTheDrifterDedication))
                 {
-                    if (item.HasTrait(Trait.Melee))
+                    owner.AddQEffect(new QEffect(drifterFeat.BaseName, "Reload and melee Strike")
                     {
-                        Creature owner = self.Owner;
-                        Item? rangedWeapon = owner.HeldItems.FirstOrDefault(heldItem => FirearmUtilities.IsItemFirearmOrCrossbow(heldItem) && !FirearmUtilities.IsItemLoaded(heldItem));
-                        CombatAction reloadingStrike = owner.CreateStrike(item);
-                        reloadingStrike.Name = $"Reloading Strike";
-                        reloadingStrike.WithActionCost(1);
-                        reloadingStrike.Illustration = (rangedWeapon != null) ? new SideBySideIllustration(item.Illustration, rangedWeapon.Illustration) : item.Illustration;
-                        reloadingStrike.Item = rangedWeapon;
-                        reloadingStrike.Description = StrikeRules.CreateBasicStrikeDescription3(reloadingStrike.StrikeModifiers, prologueText: "Reload your weapon, this does not trigger reactions.");
-                        reloadingStrike.StrikeModifiers.OnEachTarget = async (Creature attacker, Creature defender, CheckResult result) =>
+                        ProvideStrikeModifier = (Item item) =>
                         {
-                            if (rangedWeapon != null)
+                            if (item.HasTrait(Trait.Melee))
                             {
-                                await FirearmUtilities.AwaitReloadItem(attacker, rangedWeapon, true);
-                            }
-                        };
+                                Item? rangedWeapon = owner.HeldItems.FirstOrDefault(heldItem => FirearmUtilities.IsItemFirearmOrCrossbow(heldItem) && !FirearmUtilities.IsItemLoaded(heldItem));
+                                CombatAction reloadingStrike = owner.CreateStrike(item);
+                                reloadingStrike.Name = $"Reloading Strike";
+                                reloadingStrike.WithActionCost(1);
+                                reloadingStrike.Illustration = (rangedWeapon != null) ? new SideBySideIllustration(item.Illustration, rangedWeapon.Illustration) : item.Illustration;
+                                reloadingStrike.Item = rangedWeapon;
+                                reloadingStrike.Description = StrikeRules.CreateBasicStrikeDescription3(reloadingStrike.StrikeModifiers, prologueText: "Reload your weapon, this does not trigger reactions.");
+                                reloadingStrike.StrikeModifiers.OnEachTarget = async (Creature attacker, Creature defender, CheckResult result) =>
+                                {
+                                    if (rangedWeapon != null)
+                                    {
+                                        await FirearmUtilities.AwaitReloadItem(attacker, rangedWeapon, true);
+                                    }
+                                };
 
-                        // Checks if the item needs to be reloaded
-                        ((CreatureTarget)reloadingStrike.Target).WithAdditionalConditionOnTargetCreature((Creature attacker, Creature defender) =>
-                        {
-                            Item? itemToReload = owner.HeldItems.FirstOrDefault(heldItem => FirearmUtilities.IsItemFirearmOrCrossbow(heldItem) && !FirearmUtilities.IsItemLoaded(heldItem));
-                            if (itemToReload == null)
-                            {
-                                return Usability.NotUsable("No item to reload");
-                            }
-                            else if (owner.HeldItems.Count(item => FirearmUtilities.IsItemFirearmOrCrossbow(item)) > 1)
-                            {
-                                return Usability.NotUsable("You can't have two firearms held.");
-                            }
-                            return Usability.Usable;
-                        });
+                                // Checks if the item needs to be reloaded
+                                ((CreatureTarget)reloadingStrike.Target).WithAdditionalConditionOnTargetCreature((Creature attacker, Creature defender) =>
+                                {
+                                    Item? itemToReload = owner.HeldItems.FirstOrDefault(heldItem => FirearmUtilities.IsItemFirearmOrCrossbow(heldItem) && !FirearmUtilities.IsItemLoaded(heldItem));
+                                    if (itemToReload == null)
+                                    {
+                                        return Usability.NotUsable("No item to reload");
+                                    }
+                                    else if (owner.HeldItems.Count(item => FirearmUtilities.IsItemFirearmOrCrossbow(item)) > 1)
+                                    {
+                                        return Usability.NotUsable("You can't have two firearms held.");
+                                    }
+                                    return Usability.Usable;
+                                });
 
-                        return reloadingStrike;
-                    }
+                                return reloadingStrike;
+                            }
 
-                    return null;
-                };
+                            return null;
+                        }
+                    });
+                }
             });
         }
 
@@ -405,92 +415,104 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger.Ways
         {
             Feat pistoleroFeat = pistoleroWay.Feat;
             // Adds a permanent Raconteurs Reload action if the appropiate weapon is held
-            pistoleroFeat.WithPermanentQEffect("Reload and Create a Diversion or Demoralize", delegate (QEffect self)
+            AddPistolerosRaconteursReloadLogic(pistoleroFeat);
+        }
+
+        public static void AddPistolerosRaconteursReloadLogic(Feat pistoleroFeat, bool asDedication = false)
+        {
+            // Adds a permanent bonus to initiative and a start of combat stide with no reaction of 10 ft.
+            pistoleroFeat.WithOnCreature((CalculatedCharacterSheetValues sheet, Creature self) =>
             {
-                self.ProvideActionIntoPossibilitySection = (QEffect raconteursReloadEffect, PossibilitySection possibilitySection) =>
+                if (!asDedication || sheet.HasFeat(GunslingerFeatNames.WayOfThePistoleroDedication))
                 {
-                    if (possibilitySection.PossibilitySectionId == PossibilitySectionId.MainActions)
+                    self.AddQEffect(new QEffect(pistoleroFeat.BaseName, "Reload and Create a Diversion or Demoralize")
                     {
-                        Creature owner = raconteursReloadEffect.Owner;
-                        SubmenuPossibility raconteursReloadMenu = new SubmenuPossibility(IllustrationName.GenericCombatManeuver, "Raconteurs Reload");
-
-                        foreach (Item item in owner.HeldItems.Where(item => FirearmUtilities.IsItemFirearmOrCrossbow(item) && item.WeaponProperties != null))
+                        ProvideActionIntoPossibilitySection = (QEffect raconteursReloadEffect, PossibilitySection possibilitySection) =>
                         {
-                            // Creates a Raconteurs Reload button
-                            PossibilitySection raconteursReloadSection = new PossibilitySection(item.Name);
-
-                            // Adds the 1 action boost that acts as an extended leap
-                            CombatAction demoralizeAction = CommonCombatActions.Demoralize(owner);
-                            demoralizeAction.ActionCost = 1;
-                            demoralizeAction.Item = item;
-                            demoralizeAction.Name = "Raconteur's Reload (Demoralize)";
-                            demoralizeAction.Illustration = new SideBySideIllustration(item.Illustration, demoralizeAction.Illustration);
-                            demoralizeAction.Description = "Interact to reload and then attempt an Intimidation check to Demoralize.\n\n" + demoralizeAction.Description;
-                            demoralizeAction.WithEffectOnSelf(async innerSelf =>
+                            if (possibilitySection.PossibilitySectionId == PossibilitySectionId.MainActions)
                             {
-                                await FirearmUtilities.AwaitReloadItem(owner, item);
-                            });
+                                Creature owner = raconteursReloadEffect.Owner;
+                                SubmenuPossibility raconteursReloadMenu = new SubmenuPossibility(IllustrationName.GenericCombatManeuver, "Raconteurs Reload");
 
-                            // Checks if the item needs to be reloaded
-                            ((CreatureTarget)demoralizeAction.Target).WithAdditionalConditionOnTargetCreature((Creature attacker, Creature defender) =>
-                            {
-                                if (FirearmUtilities.IsItemLoaded(item) && !FirearmUtilities.IsMultiAmmoWeaponReloadable(item))
+                                foreach (Item item in owner.HeldItems.Where(item => FirearmUtilities.IsItemFirearmOrCrossbow(item) && item.WeaponProperties != null))
                                 {
-                                    return Usability.NotUsable("Item is already loaded.");
-                                }
+                                    // Creates a Raconteurs Reload button
+                                    PossibilitySection raconteursReloadSection = new PossibilitySection(item.Name);
 
-                                return Usability.Usable;
-                            });
-
-                            ActionPossibility demoralizePossibility = new ActionPossibility(demoralizeAction);
-                            raconteursReloadSection.AddPossibility(demoralizePossibility);
-
-                            CombatAction createADiversion = CommonCombatActions.CreateADiversion(owner);
-
-                            createADiversion.ActionCost = 1;
-                            createADiversion.Item = item;
-                            createADiversion.Name = "Raconteur's Reload (Diversion)";
-                            createADiversion.Illustration = new SideBySideIllustration(item.Illustration, createADiversion.Illustration);
-                            createADiversion.Description = "Interact to reload and then attempt a Deception check to Create a Diversion.\n\n" + createADiversion.Description;
-
-                            if (createADiversion.Target != null && createADiversion.Target is MultipleCreatureTargetsTarget createADiversionTarget)
-                            {
-                                createADiversionTarget.WithAdditionalRequirementOnSelf((restrictionOwner, targets) =>
-                                {
-                                    if (FirearmUtilities.IsItemLoaded(item) && !FirearmUtilities.IsMultiAmmoWeaponReloadable(item))
+                                    // Adds the 1 action boost that acts as an extended leap
+                                    CombatAction demoralizeAction = CommonCombatActions.Demoralize(owner);
+                                    demoralizeAction.ActionCost = 1;
+                                    demoralizeAction.Item = item;
+                                    demoralizeAction.Name = "Raconteur's Reload (Demoralize)";
+                                    demoralizeAction.Illustration = new SideBySideIllustration(item.Illustration, demoralizeAction.Illustration);
+                                    demoralizeAction.Description = "Interact to reload and then attempt an Intimidation check to Demoralize.\n\n" + demoralizeAction.Description;
+                                    demoralizeAction.WithEffectOnSelf(async innerSelf =>
                                     {
-                                        return Usability.NotUsable("Item is already loaded.");
+                                        await FirearmUtilities.AwaitReloadItem(owner, item);
+                                    });
+
+                                    // Checks if the item needs to be reloaded
+                                    ((CreatureTarget)demoralizeAction.Target).WithAdditionalConditionOnTargetCreature((Creature attacker, Creature defender) =>
+                                    {
+                                        if (FirearmUtilities.IsItemLoaded(item) && !FirearmUtilities.IsMultiAmmoWeaponReloadable(item))
+                                        {
+                                            return Usability.NotUsable("Item is already loaded.");
+                                        }
+
+                                        return Usability.Usable;
+                                    });
+
+                                    ActionPossibility demoralizePossibility = new ActionPossibility(demoralizeAction);
+                                    raconteursReloadSection.AddPossibility(demoralizePossibility);
+
+                                    CombatAction createADiversion = CommonCombatActions.CreateADiversion(owner);
+
+                                    createADiversion.ActionCost = 1;
+                                    createADiversion.Item = item;
+                                    createADiversion.Name = "Raconteur's Reload (Diversion)";
+                                    createADiversion.Illustration = new SideBySideIllustration(item.Illustration, createADiversion.Illustration);
+                                    createADiversion.Description = "Interact to reload and then attempt a Deception check to Create a Diversion.\n\n" + createADiversion.Description;
+
+                                    if (createADiversion.Target != null && createADiversion.Target is MultipleCreatureTargetsTarget createADiversionTarget)
+                                    {
+                                        createADiversionTarget.WithAdditionalRequirementOnSelf((restrictionOwner, targets) =>
+                                        {
+                                            if (FirearmUtilities.IsItemLoaded(item) && !FirearmUtilities.IsMultiAmmoWeaponReloadable(item))
+                                            {
+                                                return Usability.NotUsable("Item is already loaded.");
+                                            }
+
+                                            return Usability.Usable;
+                                        });
                                     }
 
-                                    return Usability.Usable;
-                                });
+                                    // Adds all the posibilites for each weapon and finalizes the button
+                                    raconteursReloadSection.AddPossibility(new ActionPossibility(createADiversion));
+
+                                    raconteursReloadMenu.Subsections.Add(raconteursReloadSection);
+                                }
+
+                                return raconteursReloadMenu;
                             }
 
-                            // Adds all the posibilites for each weapon and finalizes the button
-                            raconteursReloadSection.AddPossibility(new ActionPossibility(createADiversion));
-
-                            raconteursReloadMenu.Subsections.Add(raconteursReloadSection);
+                            return null;
+                        },
+                        AfterYouTakeAction = async (QEffect dischargeItem, CombatAction action) =>
+                        {
+                            if (action.ActionId == GunslingerActionIDs.BlackPowderBoost && action.Item != null)
+                            {
+                                FirearmUtilities.DischargeItem(action.Item);
+                            }
+                        },
+                        YouBeginAction = async (QEffect reloadItem, CombatAction action) =>
+                        {
+                            if (action.Name == "Raconteur's Reload (Diversion)" && action.Item != null)
+                            {
+                                await FirearmUtilities.AwaitReloadItem(reloadItem.Owner, action.Item);
+                            }
                         }
-
-                        return raconteursReloadMenu;
-                    }
-
-                    return null;
-                };
-                self.AfterYouTakeAction = async (QEffect dischargeItem, CombatAction action) =>
-                {
-                    if (action.ActionId == GunslingerActionIDs.BlackPowderBoost && action.Item != null)
-                    {
-                        FirearmUtilities.DischargeItem(action.Item);
-                    }
-                };
-                self.YouBeginAction = async (QEffect reloadItem, CombatAction action) =>
-                {
-                    if (action.Name == "Raconteur's Reload (Diversion)" && action.Item != null)
-                    {
-                        await FirearmUtilities.AwaitReloadItem(reloadItem.Owner, action.Item);
-                    }
-                };
+                    });
+                }
             });
         }
 
@@ -705,98 +727,109 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger.Ways
         {
             Feat sniperFeat = sniperWay.Feat;
             // Adds a permanent Covered Reload action if the appropiate weapon is held
-            sniperFeat.WithPermanentQEffect("Reload and Take Cover or Hide", delegate (QEffect self)
+            AddSnipersCoveredReloadLogic(sniperFeat);
+        }
+
+        public static void AddSnipersCoveredReloadLogic(Feat sniperFeat, bool asDedication = false)
+        {
+            sniperFeat.WithOnCreature((CalculatedCharacterSheetValues sheet, Creature self) =>
             {
-                self.ProvideActionIntoPossibilitySection = (QEffect coveredReloadEffect, PossibilitySection possibilitySection) =>
+                if (!asDedication || sheet.HasFeat(GunslingerFeatNames.WayOfTheSniperDedication))
                 {
-                    if (possibilitySection.PossibilitySectionId == PossibilitySectionId.MainActions)
+                    self.AddQEffect(new QEffect(sniperFeat.BaseName, "Reload and Take Cover or Hide")
                     {
-                        Creature owner = coveredReloadEffect.Owner;
-                        SubmenuPossibility coveredReloadMenu = new SubmenuPossibility(IllustrationName.GenericCombatManeuver, "Covered Reload");
-
-                        foreach (Item item in owner.HeldItems.Where(item => FirearmUtilities.IsItemFirearmOrCrossbow(item) && item.WeaponProperties != null))
+                        ProvideActionIntoPossibilitySection = (QEffect coveredReloadEffect, PossibilitySection possibilitySection) =>
                         {
-                            // Creates a Raconteurs Reload button
-                            PossibilitySection raconteursReloadSection = new PossibilitySection(item.Name);
-
-                            // Gets the self creature and checks if it can either hide, take cover, or both
-                            Creature self = coveredReloadEffect.Owner;
-                            bool canHide = self.Battle.AllCreatures.Any(cr => cr.EnemyOf(self) && HiddenRules.HasCoverOrConcealment(self, cr));
-                            bool canTakeCover = !self.HasEffect(QEffectId.TakingCover);
-
-                            CombatAction takeCoverAction = CommonCombatActions.TakeCover(self);
-                            takeCoverAction.StrikeModifiers.OnEachTarget = async (Creature attacker, Creature defender, CheckResult result) =>
+                            if (possibilitySection.PossibilitySectionId == PossibilitySectionId.MainActions)
                             {
-                                await FirearmUtilities.AwaitReloadItem(attacker, item);
-                            };
+                                Creature owner = coveredReloadEffect.Owner;
+                                SubmenuPossibility coveredReloadMenu = new SubmenuPossibility(IllustrationName.GenericCombatManeuver, "Covered Reload");
 
-                            takeCoverAction.ActionCost = 1;
-                            takeCoverAction.Item = item;
-                            takeCoverAction.Name = "Covered Reload (Take Cover)";
-                            takeCoverAction.Illustration = new SideBySideIllustration(item.Illustration, takeCoverAction.Illustration);
-                            takeCoverAction.Description = "Interact to reload and then Take Cover.\n\n" + takeCoverAction.Description;
-
-                            if (takeCoverAction.Target != null && takeCoverAction.Target is SelfTarget takeCoverTarget)
-                            {
-                                takeCoverTarget.WithAdditionalRestriction((restrictionOwner) =>
+                                foreach (Item item in owner.HeldItems.Where(item => FirearmUtilities.IsItemFirearmOrCrossbow(item) && item.WeaponProperties != null))
                                 {
-                                    if (FirearmUtilities.IsItemLoaded(item) && !FirearmUtilities.IsMultiAmmoWeaponReloadable(item))
+                                    // Creates a Raconteurs Reload button
+                                    PossibilitySection raconteursReloadSection = new PossibilitySection(item.Name);
+
+                                    // Gets the self creature and checks if it can either hide, take cover, or both
+                                    Creature self = coveredReloadEffect.Owner;
+                                    bool canHide = self.Battle.AllCreatures.Any(cr => cr.EnemyOf(self) && HiddenRules.HasCoverOrConcealment(self, cr));
+                                    bool canTakeCover = !self.HasEffect(QEffectId.TakingCover);
+
+                                    CombatAction takeCoverAction = CommonCombatActions.TakeCover(self);
+                                    takeCoverAction.StrikeModifiers.OnEachTarget = async (Creature attacker, Creature defender, CheckResult result) =>
                                     {
-                                        return "Item is already loaded";
+                                        await FirearmUtilities.AwaitReloadItem(attacker, item);
+                                    };
+
+                                    takeCoverAction.ActionCost = 1;
+                                    takeCoverAction.Item = item;
+                                    takeCoverAction.Name = "Covered Reload (Take Cover)";
+                                    takeCoverAction.Illustration = new SideBySideIllustration(item.Illustration, takeCoverAction.Illustration);
+                                    takeCoverAction.Description = "Interact to reload and then Take Cover.\n\n" + takeCoverAction.Description;
+
+                                    if (takeCoverAction.Target != null && takeCoverAction.Target is SelfTarget takeCoverTarget)
+                                    {
+                                        takeCoverTarget.WithAdditionalRestriction((restrictionOwner) =>
+                                        {
+                                            if (FirearmUtilities.IsItemLoaded(item) && !FirearmUtilities.IsMultiAmmoWeaponReloadable(item))
+                                            {
+                                                return "Item is already loaded";
+                                            }
+                                            return null;
+                                        });
                                     }
-                                    return null;
-                                });
+
+                                    ActionPossibility takeCoverPossibility = new ActionPossibility(takeCoverAction);
+                                    raconteursReloadSection.AddPossibility(takeCoverPossibility);
+
+                                    CombatAction hideAction = CommonCombatActions.CreateHide(self);
+
+                                    hideAction.ActionCost = 1;
+                                    hideAction.Item = item;
+                                    hideAction.Name = "Covered Reload (Hide)";
+                                    hideAction.Illustration = new SideBySideIllustration(item.Illustration, hideAction.Illustration);
+                                    hideAction.Description = "Interact to reload and then attempt a Stealth check to Hide.\n\n" + hideAction.Description;
+                                    hideAction.EffectOnChosenTargets += async delegate (CombatAction hideAction, Creature user, ChosenTargets target)
+                                    {
+                                        await FirearmUtilities.AwaitReloadItem(user, item);
+                                    };
+
+                                    if (hideAction.Target != null && hideAction.Target is SelfTarget hideTarget)
+                                    {
+                                        hideTarget.WithAdditionalRestriction((restrictionOwner) =>
+                                        {
+                                            if (FirearmUtilities.IsItemLoaded(item) && !FirearmUtilities.IsMultiAmmoWeaponReloadable(item))
+                                            {
+                                                return "Item is already loaded";
+                                            }
+                                            else if (!restrictionOwner.Battle.AllCreatures.Any(cr => cr.EnemyOf(restrictionOwner) && cr.Occupies.FogOfWar != FogOfWar.Blackened && HiddenRules.CountsAsHavingCoverOrConcealment(restrictionOwner, cr)))
+                                            {
+                                                return "You don't have cover or concealment from any enemy.";
+                                            }
+                                            return null;
+                                        });
+                                    }
+
+                                    // Adds all the posibilites for each weapon and finalizes the button
+                                    raconteursReloadSection.AddPossibility(new ActionPossibility(hideAction));
+
+                                    coveredReloadMenu.Subsections.Add(raconteursReloadSection);
+                                }
+
+                                return coveredReloadMenu;
                             }
 
-                            ActionPossibility takeCoverPossibility = new ActionPossibility(takeCoverAction);
-                            raconteursReloadSection.AddPossibility(takeCoverPossibility);
-
-                            CombatAction hideAction = CommonCombatActions.CreateHide(self);
-
-                            hideAction.ActionCost = 1;
-                            hideAction.Item = item;
-                            hideAction.Name = "Covered Reload (Hide)";
-                            hideAction.Illustration = new SideBySideIllustration(item.Illustration, hideAction.Illustration);
-                            hideAction.Description = "Interact to reload and then attempt a Stealth check to Hide.\n\n" + hideAction.Description;
-                            hideAction.EffectOnChosenTargets += async delegate (CombatAction hideAction, Creature user, ChosenTargets target)
+                            return null;
+                        },
+                        AfterYouTakeAction = async (QEffect dischargeItem, CombatAction action) =>
+                        {
+                            if (action.ActionId == GunslingerActionIDs.BlackPowderBoost && action.Item != null)
                             {
-                                await FirearmUtilities.AwaitReloadItem(user, item);
-                            };
-
-                            if (hideAction.Target != null && hideAction.Target is SelfTarget hideTarget)
-                            {
-                                hideTarget.WithAdditionalRestriction((restrictionOwner) =>
-                                {
-                                    if (FirearmUtilities.IsItemLoaded(item) && !FirearmUtilities.IsMultiAmmoWeaponReloadable(item))
-                                    {
-                                        return "Item is already loaded";
-                                    }
-                                    else if (!restrictionOwner.Battle.AllCreatures.Any(cr => cr.EnemyOf(restrictionOwner) && cr.Occupies.FogOfWar != FogOfWar.Blackened && HiddenRules.CountsAsHavingCoverOrConcealment(restrictionOwner, cr)))
-                                    {
-                                        return "You don't have cover or concealment from any enemy.";
-                                    }
-                                    return null;
-                                });
+                                FirearmUtilities.DischargeItem(action.Item);
                             }
-
-                            // Adds all the posibilites for each weapon and finalizes the button
-                            raconteursReloadSection.AddPossibility(new ActionPossibility(hideAction));
-
-                            coveredReloadMenu.Subsections.Add(raconteursReloadSection);
                         }
-
-                        return coveredReloadMenu;
-                    }
-
-                    return null;
-                };
-                self.AfterYouTakeAction = async (QEffect dischargeItem, CombatAction action) =>
-                {
-                    if (action.ActionId == GunslingerActionIDs.BlackPowderBoost && action.Item != null)
-                    {
-                        FirearmUtilities.DischargeItem(action.Item);
-                    }
-                };
+                    });
+                }
             });
         }
 
@@ -1057,94 +1090,103 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger.Ways
         {
             Feat vanguardFeat = vanguardWay.Feat;
             // Adds to the creature a state check to add the clear a path action to appropiate held weapons
-            vanguardFeat.WithOnCreature(creature =>
+            AddVanguardClearAPathLogic(vanguardFeat);
+        }
+
+        public static void AddVanguardClearAPathLogic(Feat vanguardFeat, bool asDedication = false)
+        {
+            vanguardFeat.WithOnCreature((CalculatedCharacterSheetValues sheet, Creature self) =>
             {
-                creature.AddQEffect(new QEffect("Clear a Path {icon:Action}", "Reload and Shove")
+                if (!asDedication || sheet.HasFeat(GunslingerFeatNames.WayOfTheVanguardDedication))
                 {
-                    StateCheck = (permanentState) =>
+                    string wanguardWayReloadText = "Clear a Path {icon:Action}\n{b}Requirements{/b} You're wielding a two-handed firearm or two-handed crossbow.\n\nYou make an Athletics check to Shove an opponent within your reach using your weapon, then Interact to reload. For this Shove, you don't need a free hand, and you add the weapon's item bonus on attack rolls (if any) to the Athletics check. If your last action was a ranged Strike with the weapon, use the same multiple attack penalty as that Strike for the Shove; the Shove still counts toward your multiple attack penalty on further attacks as normal.";
+                    self.AddQEffect(new QEffect(vanguardFeat.BaseName, "Reload and Shove")
                     {
-                        Creature owner = permanentState.Owner;
-                        owner.AddQEffect(new QEffect(ExpirationCondition.Ephemeral)
+                        StateCheck = (permanentState) =>
                         {
-                            ProvideMainAction = (clearAPathEffect) =>
+                            Creature owner = permanentState.Owner;
+                            owner.AddQEffect(new QEffect(ExpirationCondition.Ephemeral)
                             {
-                                Item? item = owner.HeldItems.FirstOrDefault(item => FirearmUtilities.IsItemFirearmOrCrossbow(item));
-                                if (item == null)
+                                ProvideMainAction = (clearAPathEffect) =>
                                 {
-                                    return null;
-                                }
-
-                                // Creates a shove action and updates it's properties to match Clear a Path
-                                CombatAction clearAPathAction = CombatManeuverPossibilities.CreateShoveAction(owner, item);
-                                clearAPathAction.Name = "Clear a Path";
-                                clearAPathAction.Item = item;
-                                clearAPathAction.ActionCost = 1;
-                                clearAPathAction.Illustration = new SideBySideIllustration(item.Illustration, clearAPathAction.Illustration);
-                                clearAPathAction.Description = vanguardWay.SlingersReloadRulesText.Substring(vanguardWay.SlingersReloadRulesText.IndexOf('\n') + 1);
-                                clearAPathAction.Target = Target.Touch().WithAdditionalConditionOnTargetCreature((Creature a, Creature d) =>
-                                {
-                                    if (!item.HasTrait(Trait.TwoHanded))
+                                    Item? item = owner.HeldItems.FirstOrDefault(item => FirearmUtilities.IsItemFirearmOrCrossbow(item));
+                                    if (item == null)
                                     {
-                                        return Usability.NotUsable("" + item.Name + " is NOT two-handed.");
-                                    }
-                                    else if (FirearmUtilities.IsItemLoaded(item) && !FirearmUtilities.IsMultiAmmoWeaponReloadable(item))
-                                    {
-                                        return Usability.NotUsable("Item is already loaded.");
-                                    }
-
-                                    return Usability.Usable;
-                                });
-                                StrikeModifiers strikeModifiers = clearAPathAction.StrikeModifiers;
-                                strikeModifiers.OnEachTarget = async (Creature attacker, Creature defender, CheckResult result) =>
-                                {
-                                    await FirearmUtilities.AwaitReloadItem(attacker, item);
-                                };
-                                strikeModifiers.QEffectForStrike = new QEffect(ExpirationCondition.Immediately)
-                                {
-                                    BonusToSkillChecks = (Skill skill, CombatAction action, Creature? target) =>
-                                    {
-                                        if (skill == Skill.Athletics && action.Item != null && action.Item.WeaponProperties != null && action.Item.WeaponProperties.ItemBonus > 0)
-                                        {
-                                            return new Bonus(action.Item.WeaponProperties.ItemBonus, BonusType.Item, "Clear a Path", true);
-                                        }
                                         return null;
                                     }
-                                };
 
-                                return new ActionPossibility(clearAPathAction);
-                            },
-
-                            // Determines what the last action and sets the MAP to one less if it was a ranged strike with this item
-                            BeforeYourActiveRoll = async (QEffect beforeRoll, CombatAction action, Creature target) =>
-                            {
-                                List<CombatAction> actionsUsed = beforeRoll.Owner.Actions.ActionHistoryThisTurn.ToList();
-                                if (actionsUsed.Count > 0)
-                                {
-                                    CombatAction lastAction = actionsUsed.Last();
-                                    if (action.Name == "Clear a Path" && beforeRoll.Owner.Actions.AttackedThisManyTimesThisTurn > 0 && lastAction.HasTrait(Trait.Ranged) && lastAction.Name.ToLower().Contains("strike") && lastAction.Item != null && action.Item != null && action.Item == lastAction.Item)
+                                    // Creates a shove action and updates it's properties to match Clear a Path
+                                    CombatAction clearAPathAction = CombatManeuverPossibilities.CreateShoveAction(owner, item);
+                                    clearAPathAction.Name = "Clear a Path";
+                                    clearAPathAction.Item = item;
+                                    clearAPathAction.ActionCost = 1;
+                                    clearAPathAction.Illustration = new SideBySideIllustration(item.Illustration, clearAPathAction.Illustration);
+                                    clearAPathAction.Description = wanguardWayReloadText.Substring(wanguardWayReloadText.IndexOf('\n') + 1);
+                                    clearAPathAction.Target = Target.Touch().WithAdditionalConditionOnTargetCreature((Creature a, Creature d) =>
                                     {
-                                        beforeRoll.Owner.Actions.AttackedThisManyTimesThisTurn--;
-                                        beforeRoll.Owner.AddQEffect(new QEffect(ExpirationCondition.ExpiresAtEndOfYourTurn)
+                                        if (!item.HasTrait(Trait.TwoHanded))
                                         {
-                                            Id = GunslingerQEIDs.ClearAPath,
-                                            Tag = lastAction.Item,
-                                        });
+                                            return Usability.NotUsable("" + item.Name + " is NOT two-handed.");
+                                        }
+                                        else if (FirearmUtilities.IsItemLoaded(item) && !FirearmUtilities.IsMultiAmmoWeaponReloadable(item))
+                                        {
+                                            return Usability.NotUsable("Item is already loaded.");
+                                        }
+
+                                        return Usability.Usable;
+                                    });
+                                    StrikeModifiers strikeModifiers = clearAPathAction.StrikeModifiers;
+                                    strikeModifiers.OnEachTarget = async (Creature attacker, Creature defender, CheckResult result) =>
+                                    {
+                                        await FirearmUtilities.AwaitReloadItem(attacker, item);
+                                    };
+                                    strikeModifiers.QEffectForStrike = new QEffect(ExpirationCondition.Immediately)
+                                    {
+                                        BonusToSkillChecks = (Skill skill, CombatAction action, Creature? target) =>
+                                        {
+                                            if (skill == Skill.Athletics && action.Item != null && action.Item.WeaponProperties != null && action.Item.WeaponProperties.ItemBonus > 0)
+                                            {
+                                                return new Bonus(action.Item.WeaponProperties.ItemBonus, BonusType.Item, "Clear a Path", true);
+                                            }
+                                            return null;
+                                        }
+                                    };
+
+                                    return new ActionPossibility(clearAPathAction);
+                                },
+
+                                // Determines what the last action and sets the MAP to one less if it was a ranged strike with this item
+                                BeforeYourActiveRoll = async (QEffect beforeRoll, CombatAction action, Creature target) =>
+                                {
+                                    List<CombatAction> actionsUsed = beforeRoll.Owner.Actions.ActionHistoryThisTurn.ToList();
+                                    if (actionsUsed.Count > 0)
+                                    {
+                                        CombatAction lastAction = actionsUsed.Last();
+                                        if (action.Name == "Clear a Path" && beforeRoll.Owner.Actions.AttackedThisManyTimesThisTurn > 0 && lastAction.HasTrait(Trait.Ranged) && lastAction.Name.ToLower().Contains("strike") && lastAction.Item != null && action.Item != null && action.Item == lastAction.Item)
+                                        {
+                                            beforeRoll.Owner.Actions.AttackedThisManyTimesThisTurn--;
+                                            beforeRoll.Owner.AddQEffect(new QEffect(ExpirationCondition.ExpiresAtEndOfYourTurn)
+                                            {
+                                                Id = GunslingerQEIDs.ClearAPath,
+                                                Tag = lastAction.Item,
+                                            });
+                                        }
+                                    }
+                                },
+
+                                // Resets MAP and clears the effect
+                                AfterYouTakeAction = async (QEffect afterRoll, CombatAction action) =>
+                                {
+                                    if (action.Name == "Clear a Path" && afterRoll.Owner.HasEffect(GunslingerQEIDs.ClearAPath))
+                                    {
+                                        afterRoll.Owner.Actions.AttackedThisManyTimesThisTurn++;
+                                        afterRoll.Owner.RemoveAllQEffects(qe => qe.Id == GunslingerQEIDs.ClearAPath);
                                     }
                                 }
-                            },
-
-                            // Resets MAP and clears the effect
-                            AfterYouTakeAction = async (QEffect afterRoll, CombatAction action) =>
-                            {
-                                if (action.Name == "Clear a Path" && afterRoll.Owner.HasEffect(GunslingerQEIDs.ClearAPath))
-                                {
-                                    afterRoll.Owner.Actions.AttackedThisManyTimesThisTurn++;
-                                    afterRoll.Owner.RemoveAllQEffects(qe => qe.Id == GunslingerQEIDs.ClearAPath);
-                                }
-                            }
-                        });
-                    }
-                });
+                            });
+                        }
+                    });
+                }
             });
         }
 

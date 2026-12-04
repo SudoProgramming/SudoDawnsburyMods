@@ -142,6 +142,7 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger
                     .AddFeature(7, WellKnownClassFeature.ExpertInPerception)
                     .AddFeature(7, WellKnownClassFeature.WeaponSpecialization)
                     .AddFeature(9, WellKnownClassFeature.ExpertInClassDC)
+                    .AddFeature(15, WellKnownClassFeature.GreaterWeaponSpecialization)
                 )
                 .WithOnSheet(delegate (CalculatedCharacterSheetValues sheet)
                 {

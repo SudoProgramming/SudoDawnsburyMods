@@ -1,5 +1,7 @@
 ﻿using Dawnsbury.Core.CharacterBuilder.Feats;
+using Dawnsbury.Core.Mechanics.Treasure;
 using Dawnsbury.Modding;
+using static Dawnsbury.Core.CharacterBuilder.FeatsDb.TrueFeatDb.BarbarianFeatsDb.AnimalInstinctFeat;
 
 namespace Dawnsbury.Mods.Feats.Classes.Gunslinger.RegisteredComponents
 {
@@ -158,6 +160,81 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger.RegisteredComponents
         /// The Bullet Split class feat name
         /// </summary>
         public static readonly FeatName BulletSplit = ModManager.RegisterFeatName("Bullet Split", "Bullet Split");
+
+        /// <summary>
+        /// The Deflecting Shot class feat name
+        /// </summary>
+        public static readonly FeatName DeflectingShot = ModManager.RegisterFeatName("Deflecting Shot", "Deflecting Shot");
+
+        /// <summary>
+        /// The Flesh Wound class feat name
+        /// </summary>
+        public static readonly FeatName FleshWound = ModManager.RegisterFeatName("Flesh Wound", "Flesh Wound");
+
+        /// <summary>
+        /// The Blast Tackle class feat name
+        /// </summary>
+        public static readonly FeatName BlastTackle = ModManager.RegisterFeatName("Blast Tackle", "Blast Tackle");
+
+        /// <summary>
+        /// The Headshot class feat name
+        /// </summary>
+        public static readonly FeatName Headshot = ModManager.RegisterFeatName("Headshot", "Headshot");
+
+        /// <summary>
+        /// The Disruptive Blur class feat nameTwo-Weapon Fusillade
+        /// </summary>
+        public static readonly FeatName DisruptiveBlur = ModManager.RegisterFeatName("Disruptive Blur", "Disruptive Blur");
+
+        /// <summary>
+        /// The Come At Me! class feat name
+        /// </summary>
+        public static readonly FeatName ComeAtMe = ModManager.RegisterFeatName("Come At Me!", "Come At Me!");
+
+        /// <summary>
+        /// The Shattering Shot class feat name
+        /// </summary>
+        public static readonly FeatName ShatteringShot = ModManager.RegisterFeatName("Shattering Shot", "Shattering Shot");
+
+        /// <summary>
+        /// The Unshakable Grit class feat name
+        /// </summary>
+        public static readonly FeatName UnshakableGrit = ModManager.RegisterFeatName("Unshakable Grit", "Unshakable Grit");
+
+        /// <summary>
+        /// The Deadeye class feat name
+        /// </summary>
+        public static readonly FeatName Deadeye = ModManager.RegisterFeatName("Deadeye", "Deadeye");
+
+        /// <summary>
+        /// The Called Shot class feat name
+        /// </summary>
+        public static readonly FeatName CalledShot = ModManager.RegisterFeatName("Called Shot", "Called Shot");
+
+        /// <summary>
+        /// The Twin Shot Knockdown class feat name
+        /// </summary>
+        public static readonly FeatName TwinShotKnockdown = ModManager.RegisterFeatName("Twin Shot Knockdown", "Twin Shot Knockdown");
+
+        /// <summary>
+        /// The Rebounding Assault class feat name
+        /// </summary>
+        public static readonly FeatName ReboundingAssault = ModManager.RegisterFeatName("Rebounding Assault", "Rebounding Assault");
+
+        /// <summary>
+        /// The Two-Weapon Fusillade class feat name
+        /// </summary>
+        public static readonly FeatName TwoWeaponFusillade = ModManager.RegisterFeatName("Two-Weapon Fusillade", "Two-Weapon Fusillade");
+
+        /// <summary>
+        /// The Dance of Thunder class feat name
+        /// </summary>
+        public static readonly FeatName DanceOfThunder = ModManager.RegisterFeatName("Dance of Thunder", "Dance of Thunder");
+
+        /// <summary>
+        /// The Showstopper class feat name
+        /// </summary>
+        public static readonly FeatName Showstopper = ModManager.RegisterFeatName("Showstopper", "Showstopper");
 
         /// <summary>
         /// The Way of the Drifter Subclass Feat Name

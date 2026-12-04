@@ -99,6 +99,11 @@ namespace Dawnsbury.Mods.Items.Firearms.RegisteredComponents
         public static readonly Trait Tripod = ModManager.RegisterTrait("Tripod", new TraitProperties("Tripod", false));
 
         /// <summary>
+        /// Adds the Silencer trait for actions
+        /// </summary>
+        public static readonly Trait Silencer = ModManager.RegisterTrait("Silencer", new TraitProperties("Silencer", false));
+
+        /// <summary>
         /// Adds the Item Updated trait for actions
         /// </summary>
         public static readonly Trait ItemUpdated = ModManager.RegisterTrait("ItemUpdated", new TraitProperties("ItemUpdated", false));

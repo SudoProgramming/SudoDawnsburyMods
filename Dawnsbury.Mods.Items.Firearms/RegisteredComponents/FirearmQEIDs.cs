@@ -23,5 +23,10 @@ namespace Dawnsbury.Mods.Items.Firearms.RegisteredComponents
         /// The Parry persistent QEffect ID
         /// </summary>
         public static readonly QEffectId Parry = ModManager.RegisterEnumMember<QEffectId>("Parry QEID");
+
+        /// <summary>
+        /// The Silencer Spent persistent QEffect ID
+        /// </summary>
+        public static readonly QEffectId SilencerSpent = ModManager.RegisterEnumMember<QEffectId>("Silencer Spent QEID");
     }
 }

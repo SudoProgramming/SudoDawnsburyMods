@@ -30,5 +30,10 @@ namespace Dawnsbury.Mods.Items.Firearms.RegisteredComponents
         /// The technical Tripod persistent Rune Kind ID 
         /// </summary>
         public static readonly RuneKind Tripod = ModManager.RegisterEnumMember<RuneKind>("Tripod Rune Kind ID");
+
+        /// <summary>
+        /// The technical Silencer persistent Rune Kind ID 
+        /// </summary>
+        public static readonly RuneKind Silencer = ModManager.RegisterEnumMember<RuneKind>("Silencer Rune Kind ID");
     }
 }

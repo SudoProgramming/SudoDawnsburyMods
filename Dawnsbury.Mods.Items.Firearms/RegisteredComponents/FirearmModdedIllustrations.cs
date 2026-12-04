@@ -59,5 +59,7 @@ namespace Dawnsbury.Mods.Items.Firearms.RegisteredComponents
         public static readonly ModdedIllustration FirearmStabalizer = new ModdedIllustration("FirearmsAssets/Stabalizer.png");
 
         public static readonly ModdedIllustration Tripod = new ModdedIllustration("FirearmsAssets/Tripod.png");
+
+        public static readonly ModdedIllustration Silencer = new ModdedIllustration("FirearmsAssets/Silencer.png");
     }
 }

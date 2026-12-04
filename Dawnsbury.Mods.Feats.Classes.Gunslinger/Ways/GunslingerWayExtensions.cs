@@ -5,11 +5,14 @@ using Dawnsbury.Core.Animations.Movement;
 using Dawnsbury.Core.CharacterBuilder;
 using Dawnsbury.Core.CharacterBuilder.Feats;
 using Dawnsbury.Core.CharacterBuilder.FeatsDb.Common;
+using Dawnsbury.Core.CharacterBuilder.FeatsDb.TrueFeatDb;
 using Dawnsbury.Core.CharacterBuilder.Selections.Options;
 using Dawnsbury.Core.CombatActions;
+using Dawnsbury.Core.Coroutines;
 using Dawnsbury.Core.Coroutines.Options;
 using Dawnsbury.Core.Coroutines.Requests;
 using Dawnsbury.Core.Creatures;
+using Dawnsbury.Core.Creatures.Parts;
 using Dawnsbury.Core.Intelligence;
 using Dawnsbury.Core.Mechanics;
 using Dawnsbury.Core.Mechanics.Core;
@@ -23,14 +26,17 @@ using Dawnsbury.Core.Possibilities;
 using Dawnsbury.Core.Roller;
 using Dawnsbury.Core.StatBlocks.Monsters.L12;
 using Dawnsbury.Core.Tiles;
+using Dawnsbury.Display;
 using Dawnsbury.Display.Illustrations;
 using Dawnsbury.Modding;
 using Dawnsbury.Mods.Feats.Classes.Gunslinger.Enums;
 using Dawnsbury.Mods.Feats.Classes.Gunslinger.RegisteredComponents;
+using Dawnsbury.Mods.Items.Firearms;
 using Dawnsbury.Mods.Items.Firearms.RegisteredComponents;
 using Dawnsbury.Mods.Items.Firearms.Utilities;
 using Microsoft.Xna.Framework;
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -190,7 +196,7 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger.Ways
         /// <summary>
         /// Adds Finish the Job logic
         /// </summary>
-        /// <param name="pistoleroWay">The Pistolero way</param>
+        /// <param name="driftersWay">The Pistolero way</param>
         public static void WithDriftersFinishTheJobLogic(this GunslingerWay driftersWay)
         {
             Feat drifterFeat = driftersWay.Feat;
@@ -252,6 +258,139 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger.Ways
                             });
 
                             return finishTheJobAction;
+                        }
+                    });
+                }
+            });
+        }
+
+        /// <summary>
+        /// Adds Drifter's Wake logic
+        /// </summary>
+        /// <param name="driftersWay">The Pistolero way</param>
+        public static void WithDriftersDriftersWakeLogic(this GunslingerWay driftersWay)
+        {
+            Feat drifterFeat = driftersWay.Feat;
+            drifterFeat.WithOnCreature((Creature creature) =>
+            {
+                if (creature.Level >= 15)
+                {
+                    creature.AddQEffect(new QEffect("Drifter's Wake", "Stide, without triggering reactions, and Strike up to three times during the movement.")
+                    {
+                        ProvideMainAction = (QEffect driftersWakeEffect) =>
+                        {
+                        Creature owner = driftersWakeEffect.Owner;
+
+                            CombatAction driftersWakeAction = new CombatAction(owner, IllustrationName.ThreeActions, "Drifter's Wake", [], driftersWay.GreaterDeedRulesText, Target.Self())
+                                .WithActionCost(3)
+                                .WithShortDescription("Stide, without triggering reactions, and Strike up to three times during the movement.");
+                            driftersWakeAction.WithEffectOnSelf(async (CombatAction action, Creature self) =>
+                            {
+                                int stepsRemaining = self.Speed;
+                                int strikesRemaining = 3;
+                                List<Creature> targetedCreatures = new List<Creature>();
+                                int mapOfAllAttacks = self.Actions.AttackedThisManyTimesThisTurn;
+                                while (stepsRemaining > 0 || strikesRemaining > 0)
+                                {
+                                    await self.Battle.GameLoop.StateCheck();
+
+                                    List<Option> possibilities = new List<Option>();
+                                    Dictionary<Tile, List<Tile>> tilePathing = new Dictionary<Tile, List<Tile>>();
+
+                                    if (stepsRemaining > 0)
+                                    {
+                                        CombatAction driftersWakeStrideAction = new CombatAction(self, IllustrationName.ThreeActions, "Drifter's Wake Stride", [Trait.DoesNotTriggerAnyReactions, Trait.Move], "Drifter's Wake Stride", Target.Self());
+                                        GetTilesWithRange(self, stepsRemaining, driftersWakeStrideAction, out tilePathing).ForEach(possibility => possibilities.Add(possibility));
+                                    }
+                                    if (strikesRemaining > 0)
+                                    {
+                                        foreach (Item item in self.Weapons.Where(weapon => Monk.CountsAsUnarmed(self, weapon) || weapon.Traits.Contains(Trait.Melee) || weapon.Traits.Contains(Trait.Firearm) || weapon.Traits.Contains(Trait.Crossbow)))
+                                        {
+                                            CombatAction weaponStrike = self.CreateStrike(item, mapOfAllAttacks);
+                                            weaponStrike.WithActionCost(0);
+                                            weaponStrike.Traits.Add(GunslingerTraits.DriftersWakeTarget);
+                                            GameLoop.AddDirectUsageOnCreatureOptions(weaponStrike, possibilities);
+                                        }
+                                    }
+
+                                    possibilities.Add(new CancelOption(true));
+
+                                    if (possibilities.Count > 0)
+                                    { 
+                                        bool canBeRefunded = strikesRemaining == 3 && stepsRemaining == self.Speed;
+                                        Option chosenOption;
+
+                                        string stopText = (canBeRefunded ? "cancel" : "stop");
+                                        string strikeText = (strikesRemaining > 0) ? "a creature to Strike" : string.Empty;
+                                        string movementText = (stepsRemaining > 0) ? "a tile to Stide" : string.Empty;
+                                        string joiningText = (strikesRemaining > 0 && stepsRemaining > 0) ? " or " : string.Empty;
+                                        string helpText = $"Choose {strikeText}{joiningText}{movementText}.";
+
+                                        string strikesRemainingText = (strikesRemaining > 0) ? $" Strikes left: {strikesRemaining}" : string.Empty;
+                                        string movementRemainingText = (stepsRemaining > 0) ? $" Movement left: {stepsRemaining}" : string.Empty;
+
+                                        string endingText = $"{strikesRemainingText}{movementRemainingText}(Right Click to {stopText})";
+
+                                        string fullText = helpText + endingText;
+
+                                        RequestResult result = await self.Battle.SendRequest(new AdvancedRequest(self, $"Drifter's Wake - Movement left: {stepsRemaining} Strikes left: {strikesRemaining}", possibilities)
+                                        {
+                                            TopBarText = fullText,
+                                            TopBarIcon = IllustrationName.ThreeActions
+                                        });
+                                        chosenOption = result.ChosenOption;
+
+                                        if (chosenOption is ConfirmOption)
+                                        {
+                                            return;
+                                        }
+
+                                        else if (chosenOption is CancelOption)
+                                        {
+                                            action.RevertRequested = canBeRefunded;
+                                            return;
+                                        }
+
+                                        await chosenOption.Action();
+
+                                        if (chosenOption is TileOption tileOption)
+                                        {
+                                            Tile tileToMoveTo = tileOption.Tile;
+                                            if (tilePathing.Keys.Contains(tileToMoveTo))
+                                            {
+                                                int distance = tilePathing[tileToMoveTo].Sum(tile => tile.GetWalkDifficulty(self));
+                                                stepsRemaining -= distance;
+                                            }
+                                        }
+                                        else if (chosenOption is CreatureOption creatureOption)
+                                        {
+                                            creatureOption.Creature.AddQEffect(new QEffect("Drifter's Wake Immunity", "Drifter's Wake Immunity")
+                                            {
+                                                PreventTargetingBy = (CombatAction action) =>
+                                                {
+                                                    if (action.HasTrait(GunslingerTraits.DriftersWakeTarget))
+                                                    {
+                                                        return "Already targeted for Drifter's Wake";
+                                                    }
+
+                                                    return null;
+                                                }
+                                            });
+                                            targetedCreatures.Add(creatureOption.Creature);
+                                            strikesRemaining--;
+                                        }
+                                    }
+                                }
+
+                                foreach (Creature creature in targetedCreatures)
+                                {
+                                    creature.RemoveAllQEffects(qEffect => qEffect.Name == "Drifter's Wake Immunity");
+                                }
+                            });
+
+                            ActionPossibility driftersWakePossibility = new ActionPossibility(driftersWakeAction);
+
+                            return driftersWakePossibility;
                         }
                     });
                 }
@@ -468,6 +607,97 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger.Ways
         }
 
         /// <summary>
+        /// Adds Grim Swagger logic
+        /// </summary>
+        /// <param name="pistoleroWay">The Pistolero way</param>
+        public static void WithPistolerosGrimSwaggerLogic(this GunslingerWay pistoleroWay)
+        {
+            Feat pistoleroFeat = pistoleroWay.Feat;
+            pistoleroFeat.WithOnCreature((Creature creature) =>
+            {
+                if (creature.Level >= 15)
+                {
+                    creature.AddQEffect(new QEffect("Grim Swagger", "Make a Deception or Intimidation check to Frighten enemies within 30 ft.")
+                    {
+                        ProvideActionIntoPossibilitySection = (QEffect grimSwaggerEffect, PossibilitySection possibilitySection) =>
+                        {
+                            if (possibilitySection.PossibilitySectionId == PossibilitySectionId.MainActions)
+                            {
+                                CombatAction createGrimSwaggerCombatAction(Creature owner, Skill skill)
+                                {
+                                    string skillName = skill.HumanizeTitleCase2();
+                                    CombatAction grimSwaggerAction = new CombatAction(owner, (skill == Skill.Deception) ? IllustrationName.Feint : IllustrationName.Demoralize, $"Grim Swagger ({skillName})", [], pistoleroWay.GreaterDeedRulesText.Replace("Deception or Intimidation", "skillName"), EmanationTarget.EnemiesOnlyEmanation(6))
+                                    .WithActionCost(2)
+                                    .WithActionId(GunslingerActionIDs.GrimSwagger)
+                                    .WithActiveRollSpecification(new ActiveRollSpecification(
+                                        TaggedChecks.SkillCheck(skill),
+                                        TaggedChecks.DefenseDC(Defense.Will)))
+                                    .WithNoSaveFor((CombatAction action, Creature target) =>
+                                    {
+                                        return target.QEffects.Any(qEffect => qEffect.Id == QEffectId.ImmunityToTargeting && (qEffect.Tag is ActionId qEffectActionId && qEffectActionId == GunslingerActionIDs.GrimSwagger) && qEffect.Source == owner);
+                                    })
+                                    .WithEffectOnEachTarget(async delegate (CombatAction action, Creature attacker, Creature defender, CheckResult result)
+                                    {
+                                        defender.AddQEffect(QEffect.ImmunityToTargeting(GunslingerActionIDs.GrimSwagger, attacker).WithExpirationAtStartOfSourcesTurn(attacker, 60));
+
+                                        QEffect frightenedEffect = QEffect.Frightened(2);
+                                        if (result == CheckResult.CriticalSuccess)
+                                        {
+                                            frightenedEffect.Value = 3;
+                                            if (defender.Level < attacker.Level)
+                                            {
+                                                defender.AddQEffect(QEffect.Fleeing(attacker).WithExpirationAtStartOfSourcesTurn(attacker, 1));
+                                            }
+                                        }
+
+                                        defender.AddQEffect(frightenedEffect);
+                                    });
+
+                                    // Checks if the item needs to be reloaded
+                                    ((AreaTarget)grimSwaggerAction.Target).WithAdditionalRequirementOnCaster((Creature attacker) =>
+                                    {
+                                        bool holdingOne = attacker.HeldItems.Any(item => !item.HasTrait(Trait.TwoHanded) && (item.HasTrait(Trait.Firearm) || item.HasTrait(Trait.Crossbow)));
+                                        bool carryingOne = attacker.CarriedItems.Any(item => !item.HasTrait(Trait.TwoHanded) && (item.HasTrait(Trait.Firearm) || item.HasTrait(Trait.Crossbow)));
+
+                                        if (holdingOne || carryingOne)
+                                        {
+                                            return Usability.Usable;
+                                        }
+
+
+                                        return Usability.NotUsable("No one-handed firearms or crossbows");
+                                    });
+
+                                    return grimSwaggerAction;
+                                }
+
+                                Creature owner = grimSwaggerEffect.Owner;
+                                SubmenuPossibility grimSwaggerMenu = new SubmenuPossibility(IllustrationName.TwoActions, "Grim Swagger");
+
+                                // Creates the Grim Swagger button
+                                PossibilitySection grimSwaggerSection = new PossibilitySection("Grim Swagger");
+
+                                CombatAction grimSwaggerDeceptionAction = createGrimSwaggerCombatAction(owner, Skill.Deception);
+
+
+                                grimSwaggerSection.AddPossibility(new ActionPossibility(grimSwaggerDeceptionAction));
+
+                                CombatAction grimSwaggerIntimidationnAction = createGrimSwaggerCombatAction(owner, Skill.Intimidation);
+
+                                grimSwaggerSection.AddPossibility(new ActionPossibility(grimSwaggerIntimidationnAction));
+
+                                grimSwaggerMenu.Subsections.Add(grimSwaggerSection);
+                                return grimSwaggerMenu;
+                            }
+
+                            return null;
+                        }
+                    });
+                }
+            });
+        }
+
+        /// <summary>
         /// Adds Covered Reload Logic
         /// </summary>
         /// <param name="sniperWay">The Sniper way</param>
@@ -622,35 +852,7 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger.Ways
                                 // If a Firearm or Crossbow is held the bonus damage is applied
                                 if (startOfCombat.Owner.HeldItems.Any(item => FirearmUtilities.IsItemFirearmOrCrossbow(item)))
                                 {
-                                    startOfCombat.Owner.AddQEffect(new QEffect(ExpirationCondition.ExpiresAtEndOfYourTurn)
-                                    {
-                                        Id = GunslingerQEIDs.OneShotOneKill,
-                                        AddExtraWeaponDamage = (item) =>
-                                        {
-                                            if (FirearmUtilities.IsItemFirearmOrCrossbow(item) && item.WeaponProperties != null)
-                                            {
-                                                QEffect? oneShotOneKillEffect = startOfCombat.Owner.QEffects.FirstOrDefault(qe => qe.Id == GunslingerQEIDs.OneShotOneKill);
-                                                if (oneShotOneKillEffect != null)
-                                                {
-                                                    oneShotOneKillEffect.ExpiresAt = ExpirationCondition.Immediately;
-                                                }
-
-                                                int numberOfDie = (startOfCombat.Owner.Level >= 9) ? ((startOfCombat.Owner.Level >= 15) ? 3 : 2) : 1;
-
-                                                return (DiceFormula.FromText($"{numberOfDie}d6", "One Shot, One Kill"), item.WeaponProperties.DamageKind);
-                                            }
-
-                                            return null;
-                                        },
-                                        AfterYouTakeAction = async (QEffect afterAction, CombatAction action) =>
-                                        {
-                                            QEffect? oneShotOneKillEffect = startOfCombat.Owner.QEffects.FirstOrDefault(qe => qe.Id == GunslingerQEIDs.OneShotOneKill);
-                                            if (oneShotOneKillEffect != null && oneShotOneKillEffect.ExpiresAt == ExpirationCondition.Immediately)
-                                            {
-                                                afterAction.Owner.RemoveAllQEffects(qe => qe.Id == GunslingerQEIDs.OneShotOneKill);
-                                            }
-                                        }
-                                    });
+                                    startOfCombat.Owner.AddQEffect(CreateOneShotOneKillDamageQEffect(startOfCombat.Owner));
                                 }
                             }
                         },
@@ -724,6 +926,123 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger.Ways
                             }
 
                             return null;
+                        }
+                    });
+                }
+            });
+        }
+
+        /// <summary>
+        /// Adds Ghost Shot logic
+        /// </summary>
+        /// <param name="sniperWay">The Sniper way</param>
+        public static void WithSnipersGhostShotLogic(this GunslingerWay sniperWay)
+        {
+            Feat sniperFeat = sniperWay.Feat;
+            sniperFeat.WithOnCreature((Creature creature) =>
+            {
+                if (creature.Level >= 15)
+                {
+                    creature.AddQEffect(new QEffect("Ghost Shot", "Make a stealthy Strike.")
+                    {
+                        ProvideStrikeModifier = (Item item) =>
+                        {
+                            if (FirearmUtilities.IsItemFirearmOrCrossbow(item))
+                            {
+                                CombatAction ghostShotAction = creature.CreateStrike(item, -1, new StrikeModifiers() { AdditionalWeaponDamageDice = 1 });
+                                ghostShotAction.WithActionCost(1);
+                                ghostShotAction.ActionId = GunslingerActionIDs.GhostShot;
+                                ghostShotAction.Name = "Ghost Shot";
+                                ghostShotAction.Description = StrikeRules.CreateBasicStrikeDescription4(ghostShotAction.StrikeModifiers, additionalAttackRollText: sniperWay.GreaterDeedRulesText.Replace("Ghost Shot {icon:Action}\nMake a firearm or crossbow Strike. ", string.Empty));
+
+                                return ghostShotAction;
+                            }
+
+                            return null;
+                        },
+                        YouBeginAction = async (QEffect youBeginAction, CombatAction action) =>
+                        {
+                            if (action.ActionId == GunslingerActionIDs.GhostShot)
+                            {
+                                Creature owner = youBeginAction.Owner;
+                                Creature? actionTarget = action.ChosenTargets.ChosenCreature;
+                                if (!owner.HasEffect(GunslingerQEIDs.OneShotOneKill) && actionTarget != null && (owner.DetectionStatus.IsUndetectedTo(actionTarget) || owner.DetectionStatus.HiddenTo.Contains(actionTarget)))
+                                {
+                                    youBeginAction.Owner.AddQEffect(CreateOneShotOneKillDamageQEffect(creature, "Ghost Shot"));
+                                }
+                                bool ghostShotWithSilencer = action.Item != null && action.Item.HasTrait(FirearmTraits.Silencer) && !owner.QEffects.Any(qEffect => qEffect.Id == FirearmQEIDs.SilencerSpent && qEffect.Tag == action.Item);
+                                HashSet<Creature> undetectedTo = new HashSet<Creature>(owner.DetectionStatus.UndetectedTo);
+                                List<QEffect> invisibilitityEffects = owner.QEffects.Where(qEffect => qEffect.Id == QEffectId.Invisible).ToList();
+                                Dictionary<QEffect, ExpirationCondition> invisibilityMapping = new Dictionary<QEffect, ExpirationCondition>();
+                                foreach (QEffect invisibilityEffect in invisibilitityEffects)
+                                {
+                                    invisibilityMapping.Add(invisibilityEffect, invisibilityEffect.ExpiresAt);
+                                }
+
+                                Tuple<bool, bool, HashSet<Creature>, Dictionary<QEffect, ExpirationCondition>> detectionDetails = new Tuple<bool, bool, HashSet<Creature>, Dictionary<QEffect, ExpirationCondition>>(ghostShotWithSilencer, owner.DetectionStatus.Undetected, undetectedTo, invisibilityMapping);
+                                youBeginAction.Tag = detectionDetails;
+                            }
+                        },
+                        AfterYouTakeAction = async (QEffect youTakeAction, CombatAction action) =>
+                        {
+                            if (action.ActionId == GunslingerActionIDs.GhostShot)
+                            {
+                                Creature owner = youTakeAction.Owner;
+                                if (youTakeAction.Tag is Tuple<bool, bool, HashSet<Creature>, Dictionary<QEffect, ExpirationCondition>> detectionDetails)
+                                {
+                                    var debug = owner.QEffects.Where(q => q.Id == QEffectId.Invisible);
+
+                                    if (detectionDetails.Item1)
+                                    {
+                                        foreach (QEffect qEffect in detectionDetails.Item4.Keys)
+                                        {
+                                            qEffect.ExpiresAt = detectionDetails.Item4[qEffect];
+                                        }
+                                    }
+                                    else if (detectionDetails.Item4.Keys.Count > 0)
+                                    {
+                                        foreach (Creature creatureToAlter in owner.Battle.AllCreatures.Where(potentialEnemy => owner.EnemyOf(potentialEnemy)))
+                                        {
+                                            if (!owner.DetectionStatus.HiddenTo.Contains(creatureToAlter))
+                                            {
+                                                owner.DetectionStatus.HiddenTo.Add(creatureToAlter);
+                                            }
+                                        }
+                                    }
+
+                                    if (detectionDetails.Item2)
+                                    {
+                                        if (detectionDetails.Item1)
+                                        {
+                                            owner.DetectionStatus.Undetected = true;
+                                        }
+                                        else
+                                        {
+                                            foreach (Creature creatureToAlter in owner.Battle.AllCreatures.Where(potentialEnemy => owner.EnemyOf(potentialEnemy)))
+                                            {
+                                                if (!owner.DetectionStatus.HiddenTo.Contains(creatureToAlter))
+                                                {
+                                                    owner.DetectionStatus.HiddenTo.Add(creatureToAlter);
+                                                }
+                                            }
+                                        }
+                                    }
+                                    else
+                                    {
+                                        foreach (Creature creatureToAlter in detectionDetails.Item3)
+                                        {
+                                            if (detectionDetails.Item1 && !owner.DetectionStatus.UndetectedTo.Contains(creatureToAlter))
+                                            {
+                                                owner.DetectionStatus.UndetectedTo.Add(creatureToAlter);
+                                            }
+                                            else if (!detectionDetails.Item1 && !owner.DetectionStatus.HiddenTo.Contains(creatureToAlter))
+                                            {
+                                                owner.DetectionStatus.HiddenTo.Add(creatureToAlter);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     });
                 }
@@ -986,6 +1305,163 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger.Ways
         }
 
         /// <summary>
+        /// Adds Siegebreaker logic
+        /// </summary>
+        /// <param name="vanguardWay">The Vanguard way</param>
+        public static void WithVanguardSiegebreakerLogic(this GunslingerWay vanguardWay)
+        {
+            Feat vanguardFeat = vanguardWay.Feat;
+            vanguardFeat.WithOnCreature((Creature creature) =>
+            {
+                if (creature.Level >= 15)
+                {
+                    bool isItemAllowedForSiedgebreaker(Item item)
+                    {
+                        return (item.HasTrait(Trait.Firearm) && (item.HasTrait(FirearmTraits.Kickback) || item.HasTrait(FirearmTraits.Scatter5) || item.HasTrait(FirearmTraits.Scatter10))) || (item.HasTrait(Trait.Crossbow) && item.HasTrait(Trait.TwoHanded));
+                    }
+
+                    creature.AddQEffect(new QEffect("Siegebreaker", "Leap or Stide, then make a powerful strike against an adjacent target.")
+                    {
+                        ProvideMainAction = (QEffect mainAction) =>
+                        {
+                            Creature owner = mainAction.Owner;
+                            CombatAction siegebreakerAction = new CombatAction(owner, IllustrationName.TwoActions, "Siegebreaker", [], vanguardWay.GreaterDeedRulesText, Target.Self()
+                                .WithAdditionalRestriction((Creature attacker) =>
+                                {
+                                    if (!attacker.Weapons.Any(item => isItemAllowedForSiedgebreaker(item)))
+                                    {
+                                        return "No Kickback/Scatter firearm or a Two-handed crossbow";
+                                    }
+
+                                    return null;
+                                }))
+                            .WithActionCost(2)
+                            .WithEffectOnSelf(async (CombatAction action, Creature self) =>
+                            {
+                                ChoiceButtonOption chosenOption = await self.AskForChoiceAmongButtons(IllustrationName.TwoActions, "Would you like to Leap or Stide for Siegebreaker?", "Leap", "Stide", "Cancel");
+                                if (chosenOption.Index == 2)
+                                {
+                                    action.RevertRequested = true;
+                                    return;
+                                }
+                                else
+                                {
+                                    if (chosenOption.Index == 0)
+                                    {
+                                        CombatAction leap = CommonCombatActions.Leap(self).WithActionCost(0);
+                                        await self.Battle.GameLoop.FullCast(leap);
+                                    }
+                                    else
+                                    {
+                                        await self.StrideAsync("Siedgebreaker's Stride");
+                                    }
+                                }
+
+                                await self.Battle.GameLoop.StateCheck();
+                                var possibilities = new List<Option>();
+                                IEnumerable<Item> allowedWeapons = self.Weapons.Where(weapon => isItemAllowedForSiedgebreaker(weapon));
+                                foreach (var weapon in allowedWeapons)
+                                {
+                                    var strike = self.CreateStrike(weapon);
+                                    strike.WithActionCost(0);
+                                    strike.StrikeModifiers.OnEachTarget = async (Creature attacker, Creature defender, CheckResult result) =>
+                                    {
+                                        attacker.AddQEffect(QEffect.Immobilized().WithExpirationAtStartOfOwnerTurn());
+                                        attacker.AddQEffect(Firearms.CreateParryQEffect(weapon, weapon.HasTrait(FirearmTraits.Parry) ? 2 : 1));
+                                    };
+                                    strike.StrikeModifiers.QEffectForStrike = new QEffect(ExpirationCondition.Ephemeral)
+                                     {
+                                         AddExtraStrikeDamage = (CombatAction action, Creature defender) =>
+                                         {
+                                             return (DiceFormula.FromText("3d8", "Siedgebreaker"), DamageKind.Bludgeoning);
+                                         }
+                                     };
+
+                                    ((CreatureTarget)strike.Target).WithAdditionalConditionOnTargetCreature((Creature attacker, Creature defender) =>
+                                    {
+                                        if (attacker.IsAdjacentTo(defender))
+                                        {
+                                            return Usability.Usable;
+                                        }
+
+                                        return Usability.NotUsableOnThisCreature("Not adjacent");
+                                    });
+
+                                    GameLoop.AddDirectUsageOnCreatureOptions(strike, possibilities, true);
+                                }
+
+                                if (possibilities.Count > 0)
+                                {
+                                    Option chosenStrike;
+                                    if (possibilities.Count >= 2)
+                                    {
+                                        possibilities.Add(new CancelOption(true));
+                                        var result = await self.Battle.SendRequest(new AdvancedRequest(self, "Choose a creature to Strike.", possibilities)
+                                        {
+                                            TopBarText = "Choose a creature to Strike or right-click to skip Striking.",
+                                            TopBarIcon = IllustrationName.TwoActions
+                                        });
+                                        chosenStrike = result.ChosenOption;
+                                    }
+                                    else
+                                    {
+                                        chosenStrike = possibilities[0];
+                                    }
+
+                                    if (chosenStrike is CancelOption)
+                                    {
+                                        return;
+                                    }
+
+                                    int? originalHardness = null;
+                                    Creature? creatureTarget = null;
+                                    int? originalShieldHardness = null;
+                                    Item? shield = null;
+                                    if (chosenStrike is CreatureOption creatureOption)
+                                    {
+                                        creatureTarget = creatureOption.Creature;
+                                        originalHardness = creatureTarget.WeaknessAndResistance.Hardness;
+                                        creatureTarget.WeaknessAndResistance.Hardness = (creatureTarget.WeaknessAndResistance.Hardness <= 10) ? 0 : creatureTarget.WeaknessAndResistance.Hardness - 10;
+
+                                        if (creatureTarget.HasEffect(QEffectId.RaisingAShield))
+                                        {
+                                            QEffect? raiseAShieldEffect = creatureTarget.QEffects.FirstOrDefault(qEffect => qEffect.Id == QEffectId.RaisingAShield);
+                                            if (raiseAShieldEffect != null)
+                                            {
+                                                object? taggedViaEffect = raiseAShieldEffect.Tag;
+                                                if (taggedViaEffect != null && taggedViaEffect is Item attachedShield)
+                                                {
+                                                    shield = attachedShield;
+                                                    originalShieldHardness = shield.Hardness;
+                                                    shield.Hardness = (shield.Hardness <= 10) ? 0 : shield.Hardness - 10;
+
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    await chosenStrike.Action();
+
+                                    if (originalHardness != null && originalHardness is int && creatureTarget != null)
+                                    {
+                                        creatureTarget.WeaknessAndResistance.Hardness = (int)originalHardness;
+                                    }
+
+                                    if (originalShieldHardness != null && originalShieldHardness is int && shield != null)
+                                    {
+                                        shield.Hardness = (int)originalShieldHardness;
+                                    }
+                                }
+                            });
+
+                            return new ActionPossibility(siegebreakerAction);
+                        }
+                    });
+                }
+            });
+        }
+
+        /// <summary>
         /// Asyncronisly gets a user selected tile that is closer to an enemy
         /// </summary>
         /// <param name="self">The creature being used to compare distance</param>
@@ -1061,31 +1537,10 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger.Ways
         /// <returns>The selected tile or null</returns>
         public static async Task<Tile?> GetStepableTileWithinRange(Creature self, string messageString, int range)
         {
-            // Gets the starting tile, initatlizes the options and collects the possible tiles within range that the user can reach
-            Tile startingTile = self.Occupies;
-            List<Option> options = new List<Option>();
-            foreach (Tile tile in self.Battle.Map.AllTiles)
-            {
-                if (tile.IsFree && startingTile.DistanceTo(tile) <= range)
-                {
-                    MovementStyle movementStyle = new MovementStyle()
-                    {
-                        MaximumSquares = range
-                    };
-                    PathfindingDescription pathfindingDescription = new PathfindingDescription()
-                    {
-                        Squares = movementStyle.MaximumSquares,
-                        Style = movementStyle
-                    };
-                    IList<Tile>? pathToTiles = Pathfinding.GetPath(self, tile, tile.Battle, pathfindingDescription);
-                    if (pathToTiles != null)
-                    {
-                        options.Add(new TileOption(tile, "Tile (" + tile.X + "," + tile.Y + ")", null, (AIUsefulness)int.MinValue, true));
-                    }
-                }
-            }
-
-            // Adds a Cancel Option
+            // Gets the starting tile, initatlizes the options and collects the possible tiles within range that the user can reach and adds the cancel
+            Dictionary<Tile, List<Tile>> tilePathing;
+            CombatAction combatAction = new CombatAction(self, IllustrationName.Unknown, "Unknown", [], "Unknown", Target.Self());
+            List<Option> options = GetTilesWithRange(self, range, combatAction, out tilePathing);
             options.Add(new CancelOption(true));
 
             // Prompts the user to select a valid tile and returns it or null
@@ -1111,6 +1566,38 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger.Ways
             return null;
         }
 
+        private static List<Option> GetTilesWithRange(Creature self, int range, CombatAction combatAction, out Dictionary<Tile, List<Tile>> tilePathing)
+        {
+            List<Option> options = new List<Option>();
+            tilePathing = new Dictionary<Tile, List<Tile>>();
+            MovementStyle movementStyle = new MovementStyle()
+            {
+                MaximumSquares = range
+            };
+            PathfindingDescription pathfindingDescription = new PathfindingDescription()
+            {
+                Squares = movementStyle.MaximumSquares,
+                Style = movementStyle
+            };
+            foreach (Tile tile in self.Battle.Map.AllTiles)
+            {
+                if (tile.IsFree && self.Occupies.DistanceTo(tile) <= range)
+                {
+                    List<Tile> pathToTiles = (List<Tile>)(Pathfinding.GetPath(self, tile, tile.Battle, pathfindingDescription) ?? new List<Tile>());
+                    tilePathing.Add(tile, pathToTiles);
+                    if (pathToTiles.Count > 0)
+                    {
+
+                        options.Add(new TileOption(tile, "Tile (" + tile.X + "," + tile.Y + ")", () =>
+                        {
+                            return self.MoveToUsingStepByStepPath(pathToTiles ?? [], new CombatAction(self, IllustrationName.Unknown, "Unknown", [], "Unknown", Target.Self()), movementStyle);
+                        }, (AIUsefulness)int.MinValue, true));
+                    }
+                }
+            }
+
+            return options;
+        }
 
         /// <summary>
         /// Determines if the potentially closer tile is infact closer to the any of the tiles to check than the original tile
@@ -1130,6 +1617,39 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger.Ways
                 }
             }
             return false;
+        }
+
+        private static QEffect CreateOneShotOneKillDamageQEffect(Creature owner, string sourceName = "One Shot, One Kill")
+        {
+            return new QEffect(ExpirationCondition.ExpiresAtEndOfYourTurn)
+            {
+                Id = GunslingerQEIDs.OneShotOneKill,
+                AddExtraWeaponDamage = (item) =>
+                {
+                    if (FirearmUtilities.IsItemFirearmOrCrossbow(item) && item.WeaponProperties != null)
+                    {
+                        QEffect? oneShotOneKillEffect = owner.QEffects.FirstOrDefault(qe => qe.Id == GunslingerQEIDs.OneShotOneKill);
+                        if (oneShotOneKillEffect != null)
+                        {
+                            oneShotOneKillEffect.ExpiresAt = ExpirationCondition.Immediately;
+                        }
+
+                        int numberOfDie = (owner.Level >= 9) ? ((owner.Level >= 15) ? 3 : 2) : 1;
+
+                        return (DiceFormula.FromText($"{numberOfDie}d6", sourceName), item.WeaponProperties.DamageKind);
+                    }
+
+                    return null;
+                },
+                AfterYouTakeAction = async (QEffect afterAction, CombatAction action) =>
+                {
+                    QEffect? oneShotOneKillEffect = owner.QEffects.FirstOrDefault(qe => qe.Id == GunslingerQEIDs.OneShotOneKill);
+                    if (oneShotOneKillEffect != null && oneShotOneKillEffect.ExpiresAt == ExpirationCondition.Immediately)
+                    {
+                        afterAction.Owner.RemoveAllQEffects(qe => qe.Id == GunslingerQEIDs.OneShotOneKill);
+                    }
+                }
+            };
         }
     }
 }

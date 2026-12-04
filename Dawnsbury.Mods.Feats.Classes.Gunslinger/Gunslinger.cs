@@ -1,4 +1,13 @@
-﻿using Dawnsbury.Audio;
+﻿using System;
+using System.Buffers;
+using System.Collections.Generic;
+using System.ComponentModel.Design;
+using System.Linq;
+using System.Reflection.Metadata.Ecma335;
+using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
+using System.Transactions;
+using Dawnsbury.Audio;
 using Dawnsbury.Auxiliary;
 using Dawnsbury.Campaign.Encounters;
 using Dawnsbury.Core;
@@ -8,10 +17,13 @@ using Dawnsbury.Core.CharacterBuilder.AbilityScores;
 using Dawnsbury.Core.CharacterBuilder.Feats;
 using Dawnsbury.Core.CharacterBuilder.Feats.Features;
 using Dawnsbury.Core.CharacterBuilder.FeatsDb.Common;
+using Dawnsbury.Core.CharacterBuilder.FeatsDb.TrueFeatDb;
 using Dawnsbury.Core.CharacterBuilder.FeatsDb.TrueFeatDb.Archetypes;
 using Dawnsbury.Core.CharacterBuilder.Selections.Options;
 using Dawnsbury.Core.CombatActions;
+using Dawnsbury.Core.Coroutines;
 using Dawnsbury.Core.Coroutines.Options;
+using Dawnsbury.Core.Coroutines.Options.Reactive;
 using Dawnsbury.Core.Coroutines.Requests;
 using Dawnsbury.Core.Creatures;
 using Dawnsbury.Core.Creatures.Parts;
@@ -40,14 +52,9 @@ using Dawnsbury.Mods.Items.Firearms;
 using Dawnsbury.Mods.Items.Firearms.RegisteredComponents;
 using Dawnsbury.Mods.Items.Firearms.Utilities;
 using Microsoft.Xna.Framework;
-using System;
-using System.Collections.Generic;
-using System.ComponentModel.Design;
-using System.Linq;
-using System.Threading.Tasks;
+using static System.Runtime.InteropServices.JavaScript.JSType;
 using static Dawnsbury.Core.CharacterBuilder.FeatsDb.TrueFeatDb.BarbarianFeatsDb.AnimalInstinctFeat;
 using static Dawnsbury.Core.Mechanics.Core.CalculatedNumber;
-using static System.Runtime.InteropServices.JavaScript.JSType;
 
 namespace Dawnsbury.Mods.Feats.Classes.Gunslinger
 {
@@ -134,7 +141,7 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger
                     .AddFeature(5, "Gunslinger weapon master", "Your proficiency rank increases to master with simple and martial firearms and crossbows. Your proficiency rank for advanced firearms and crossbows, simple weapons, martial weapons, and unarmed attacks increases to expert. You gain access to the critical specialization effects for firearms and crossbows.")
                     .AddFeature(7, WellKnownClassFeature.ExpertInPerception)
                     .AddFeature(7, WellKnownClassFeature.WeaponSpecialization)
-                    .AddFeature(7, WellKnownClassFeature.ExpertInClassDC)
+                    .AddFeature(9, WellKnownClassFeature.ExpertInClassDC)
                 )
                 .WithOnSheet(delegate (CalculatedCharacterSheetValues sheet)
                 {
@@ -149,10 +156,6 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger
                     // Adds the Singular Expertise base class feature, adds a Level 1 Gunslinger feat selection, and adds the Will Expert profeciency at level 3
                     sheet.AddFeat(singularExpertiseFeat, null);
                     sheet.AddSelectionOption(new SingleFeatSelectionOption("1stGunslingerFeat", "Gunslinger feat", 1, (Feat ft) => ft.HasTrait(GunslingerTraits.Gunslinger)));
-                    sheet.AddAtLevel(3, delegate (CalculatedCharacterSheetValues values)
-                    {
-                        values.SetProficiency(Trait.Will, Proficiency.Expert);
-                    });
                     sheet.AddAtLevel(5, delegate (CalculatedCharacterSheetValues values)
                     {
                         // Upgraded Prof
@@ -175,6 +178,28 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger
                     {
                         values.SetProficiency(GunslingerTraits.Gunslinger, Proficiency.Expert);
                     });
+                    sheet.AddAtLevel(11, delegate (CalculatedCharacterSheetValues values)
+                    {
+                        values.SetProficiency(Trait.Reflex, Proficiency.Master);
+                    });
+                    sheet.AddAtLevel(13, delegate (CalculatedCharacterSheetValues values)
+                    {
+                        // Upgraded Prof
+                        sheet.Proficiencies.Set([Trait.Firearm, Trait.Simple], Proficiency.Legendary);
+                        sheet.Proficiencies.Set([Trait.Firearm, Trait.Martial], Proficiency.Legendary);
+                        sheet.Proficiencies.Set([Trait.Firearm, Trait.Advanced], Proficiency.Master);
+                        sheet.Proficiencies.Set([Trait.Crossbow, Trait.Simple], Proficiency.Legendary);
+                        sheet.Proficiencies.Set([Trait.Crossbow, Trait.Martial], Proficiency.Legendary);
+                        sheet.Proficiencies.Set([Trait.Crossbow, Trait.Advanced], Proficiency.Master);
+
+                        values.SetProficiency(Trait.Unarmed, Proficiency.Master);
+                        values.SetProficiency(Trait.Simple, Proficiency.Master);
+                        values.SetProficiency(Trait.Martial, Proficiency.Master);
+
+                        values.SetProficiency(Trait.UnarmoredDefense, Proficiency.Expert);
+                        values.SetProficiency(Trait.LightArmor, Proficiency.Expert);
+                        values.SetProficiency(Trait.MediumArmor, Proficiency.Expert);
+                    });
                 })
                 .WithOnCreature((creature) =>
                 {
@@ -185,6 +210,21 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger
                             YouHaveCriticalSpecialization = (QEffect specialization, Item item, CombatAction action, Creature defender) =>
                             {
                                 return item.HasTrait(Trait.Firearm) || item.HasTrait(Trait.Crossbow);
+                            }
+                        });
+                    }
+                    else if (creature.Level >= 11)
+                    {
+                        creature.AddQEffect(new QEffect("Blast Dodger", "When you roll a success on a Reflex save, you get a critical success instead.")
+                        {
+                            AdjustSavingThrowCheckResult = (QEffect savingThrowAdjust, Defense defense, CombatAction action, CheckResult result) =>
+                            {
+                                if (defense == Defense.Reflex && result == CheckResult.Success)
+                                {
+                                    return CheckResult.CriticalSuccess;
+                                }
+
+                                return result;
                             }
                         });
                     }
@@ -342,6 +382,100 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger
             bulletSplit.WithActionCost(1);
             AddBulletSplitLogic(bulletSplit);
             yield return bulletSplit;
+
+            // Level 10 Class Feats
+            // Creates and adds the logic for the Deflecting Shot class feat
+            TrueFeat deflectingShot = new TrueFeat(GunslingerFeatNames.DeflectingShot, 10, "You're always ready to take a quick shot to deflect a weapon or distract a foe enough to render them off target.", "{b}Trigger{/b} An ally within the first range increment of your firearm or crossbow is hit by an attack, and you can see the attacker.\n{b}Requirements{/b} You're wielding a loaded firearm or crossbow.\n\nThe ally gains a +2 circumstance bonus to their AC against the triggering attack. You use this reaction after the result of the attack roll is revealed, so you know whether the +2 will make a sufficient difference.", [GunslingerTraits.Gunslinger]);
+            deflectingShot.WithActionCost(Constants.ACTION_COST_REACTION);
+            AddDeflectingShotLogic(deflectingShot);
+            yield return deflectingShot;
+
+            // Creates and adds the logic for the Called Shot class feat
+            TrueFeat calledShot = new TrueFeat(GunslingerFeatNames.CalledShot, 10, "You target a specific area of your foe's anatomy to debilitating effect. Declare a part of your foe's anatomy to target and make a ranged weapon Strike.", "If you hit and deal damage, the target takes one of the following effects:\n\n{b}Arms{/b} The target is enfeebled 2 until the end of your next turn. On a critical hit, it's also enfeebled 1 for 1 minute.\n{b}Head{/b} The target is stupefied 2 until the end of your next turn. On a critical hit, it's also stupefied 1 for 1 minute.\n{b}Legs{/b} The target takes a –10-foot status penalty to its Speeds until the end of your next turn. On a critical hit, it also takes a –5-foot penalty to its Speeds for 1 minute.", [Trait.Flourish, GunslingerTraits.Gunslinger]);
+            calledShot.WithActionCost(2);
+            AddCalledShotLogic(calledShot);
+            yield return calledShot;
+
+            // Creates and adds the logic for the Twin Shot Knockdown class feat
+            TrueFeat twinShotKnockdown = new TrueFeat(GunslingerFeatNames.TwinShotKnockdown, 10, "You fire at an enemy while targeting a part of its anatomy that will disrupt its balance.", "{b}Requirements{/b} You're wielding a loaded crossbow or loaded firearm in each hand.\n\nMake two Strikes against the same target, one with each of the required weapons. If both Strikes are successful, the target is also knocked prone.", [GunslingerTraits.Gunslinger]);
+            twinShotKnockdown.WithActionCost(2);
+            AddTwinShotKnockdownLogic(twinShotKnockdown);
+            yield return twinShotKnockdown;
+
+            // Creates and adds the logic for the Rebounding Assault class feat
+            TrueFeat reboundingAssault = new TrueFeat(GunslingerFeatNames.ReboundingAssault, 10, "You hurl your melee weapon at an opponent, then fire a bullet into the weapon's hilt, making it bounce back to your grasp.", "{b}Requirements{/b} You're wielding a loaded firearm or loaded crossbow in one hand and a bludgeoning or slashing melee weapon in the other.\n\nMake a thrown ranged Strike with the melee weapon, then a ranged Strike with your firearm. Both Strikes use your current multiple attack penalty and this counts as two attacks when calculating your multiple attack penalty. If the melee weapon doesn't already have the thrown trait, it gains the thrown 10 feet trait during a Rebounding Assault.\n\nIf both attacks are successful, the bolt or bullet hits the thrown melee weapon instead of your target, adding its force into one attack. Combine the damage from both Strikes, using the thrown weapon's damage type, and add an additional 1d6 precision damage. The impact sends the melee weapon rebounding off the target and back to your hand.\n\nIn any circumstance other than both attacks hitting, carry out the individual Strikes normally. The thrown weapon doesn't rebound and remains in the target's space as normal for thrown weapons.", [GunslingerTraits.Gunslinger]);
+            reboundingAssault.WithActionCost(2);
+            AddReboundingAssultLogic(reboundingAssault);
+            yield return reboundingAssault;
+
+            // Level 12 Class Feats
+            // Creates and adds the logic for the Flesh Wound class feat
+            TrueFeat fleshWound = new TrueFeat(GunslingerFeatNames.FleshWound, 12, "You fling a bomb into the air and then shoot it with your gun before it falls, raining destruction down over a wide area.", "Make a ranged Strike. It gains the following effect on a failure (though not a critical failure).\n\n{b}Failure{/b} Though your attack misses, it still deals one die of damage plus any damage from your weapon specialization class feature. This uses your weapon's normal damage die and damage type. This attack doesn't add extra damage from any other sources or abilities.", [GunslingerTraits.Gunslinger]);
+            fleshWound.WithActionCost(1);
+            AddFleshWoundLogic(fleshWound);
+            yield return fleshWound;
+
+            // Creates and adds the logic for the Shattering Shot class feat
+            TrueFeat shatteringShot = new TrueFeat(GunslingerFeatNames.ShatteringShot, 12, "You fling a bomb into the air and then shoot it with your gun before it falls, raining destruction down over a wide area.", "If necessary, you Interact to draw the bomb and regrip your weapon. You throw your bomb to the corner of a square within your firearm's first range increment and shoot it with your firearm. All creatures in a 15-foot burst of the bomb take the bomb's normal damage with a basic Reflex save against your class DC. They don't take any splash or persistent damage the bomb would deal normally.", [GunslingerTraits.Gunslinger]);
+            shatteringShot.WithActionCost(1);
+            AddShatteringShotLogic(shatteringShot);
+            yield return shatteringShot;
+
+            // Creates and adds the logic for the Unshakable Grit class feat
+            TrueFeat unshakableGrit = new TrueFeat(GunslingerFeatNames.UnshakableGrit, 12, "You've become hardened by conflict after everything you've faced, and you possess a certain intractable stubbornness.", "If the reroll granted to you by your Grit and Tenacity reaction is a success, you get a critical success instead; if it's a critical failure, you get a failure instead.", [GunslingerTraits.Gunslinger]);
+            unshakableGrit.WithPrerequisite(GunslingerFeatNames.GritAndTenacity, "Grit and Tenacity");
+            AddUnshakableGritLogic(unshakableGrit);
+            yield return unshakableGrit;
+
+            // Creates and adds the logic for the Deadeye class feat
+            TrueFeat deadeye = new TrueFeat(GunslingerFeatNames.Deadeye, 12, "You relax your eyes, taking in the smallest movements of objects, stirring of grass and leaves, and other signs of the presence of hidden things, granting you the ability to locate invisible creatures.", "Until the start of your next turn, you can see invisible creatures and objects as silhouettes defined by the movement of air, slight depressions in the ground, and other tells that less-keen eyes would overlook, which makes them merely concealed from you.", [GunslingerTraits.Gunslinger, Trait.Concentrate]);
+            deadeye.WithActionCost(1);
+            AddDeadeyeLogic(deadeye);
+            yield return deadeye;
+
+            // Level 14 Class Feats
+            // Creates and adds the logic for the Blast Tackle class feat
+            TrueFeat blastTackle = new TrueFeat(GunslingerFeatNames.BlastTackle, 14, "You throw yourself at an enemy, bracing your weapon against it and pulling it close before releasing a destructive shot.", "{b}Requirements{/b} You’re wielding a two-handed crossbow or a firearm that has the kickback or scatter trait.\n\nAttempt to Grapple; if you’re wielding your weapon in both hands, you Release one hand to do so. If your Grapple succeeds, you can immediately Strike the target of the Grapple with the required weapon, even if it’s a two-handed weapon you’re holding in one hand. This Strike deals an additional 3d6 precision damage.", [GunslingerTraits.Gunslinger]);
+            blastTackle.WithPrerequisite(GunslingerFeatNames.WayOfTheVanguard, "Way of the Vanguard");
+            blastTackle.WithActionCost(2);
+            AddBlastTackleLogic(blastTackle);
+            yield return blastTackle;
+
+            // Creates and adds the logic for the Come at Me! class feat
+            TrueFeat comeAtMe = new TrueFeat(GunslingerFeatNames.ComeAtMe, 14, "You're a legendary duelist, welcoming all challengers, enabling you to challenge many foes even while other challenges are active.", "There is no longer a limit to the number of Pistolero's Challenges you can have in effect at one time.", [GunslingerTraits.Gunslinger]);
+            comeAtMe.WithPrerequisite(GunslingerFeatNames.WayOfThePistolero, "Way of the Pistolero");
+            // No logic needed, the logic is in Pistolero's Challenge
+            yield return comeAtMe;
+
+            // Creates and adds the logic for the Headshot class feat
+            TrueFeat headshot = new TrueFeat(GunslingerFeatNames.Headshot, 14, "You attempt to finish your target with a final, well-placed shot. Make a crossbow or firearm Strike.", "{b}Requirements{/b} You're wielding a loaded firearm or crossbow.\n\nIf you've damaged the target within the last minute with the same weapon and you get a critical success on your attack roll, the target must succeed at a Fortitude save against your class DC or die; this is a death and incapacitation effect. A creature that survives is temporarily immune for 1 day.", [Trait.Concentrate, GunslingerTraits.Gunslinger]);
+            headshot.WithPrerequisite(GunslingerFeatNames.WayOfTheSniper, "Way of the Sniper");
+            headshot.WithActionCost(2);
+            AddHeadshotLogic(headshot);
+            yield return headshot;
+
+            // Creates and adds the logic for the Disruptive Blur class feat
+            TrueFeat disruptiveBlur = new TrueFeat(GunslingerFeatNames.DisruptiveBlur, 14, "You use cacophonous blasts from your gun or distracting shots from your crossbow to cause momentary diversions, letting you move about the battlefield with impunity.", "After you make a Strike with a firearm or crossbow, creatures can't take reactions that would be triggered by your movement for the rest of your turn.", [GunslingerTraits.Gunslinger]);
+            disruptiveBlur.WithPrerequisite(GunslingerFeatNames.WayOfTheDrifter, "Way of the Drifter");
+            AddDisruptiveBlurLogic(disruptiveBlur);
+            yield return disruptiveBlur;
+
+            // Creates and adds the logic for the Two-Weapon Fusillade class feat
+            TrueFeat twoWeaponFusillade = new TrueFeat(GunslingerFeatNames.TwoWeaponFusillade, 14, "You attack with both your weapons in a furious barrage.", "{b}Requirements{/b} You’re wielding two weapons, each in a different hand. At least one of these weapons must be a loaded firearm or loaded crossbow.", [Trait.Flourish, GunslingerTraits.Gunslinger]);
+            AddTwoWeaponFusilladeLogic(twoWeaponFusillade);
+            yield return twoWeaponFusillade;
+
+            // Creates and adds the logic for the Showstopper class feat
+            TrueFeat showstopper = new TrueFeat(GunslingerFeatNames.Showstopper, 14, "Your twirling weapons create a grand distraction that's difficult to look away from.", "When using Pistol Twirl to Feint, you can target all enemies within your weapon's first range increment who you can perceive and who can see you. You roll one Deception check and compare it against each target's Perception DC.", [GunslingerTraits.Gunslinger]);
+            showstopper.WithPrerequisite(GunslingerFeatNames.PistolTwirl, "Pistol Twirl");
+            showstopper.WithPrerequisite((CalculatedCharacterSheetValues values) => values.GetProficiency(Trait.Deception) >= Proficiency.Master, "master in Deception");
+            AddShowstopperLogic(showstopper);
+            yield return showstopper; // TODO: Currently rolls against each
+
+            // Creates and adds the logic for the Dance of Thunder class feat
+            TrueFeat danceOfThunder = new TrueFeat(GunslingerFeatNames.DanceOfThunder, 14, "Your steps echo with the thunderous retort of exploding black powder as you dance a dance of death.", "{b}Frequency{/b} once per minute\n{b}Requirements{/b} You’re wielding a loaded firearm or crossbow and are not fatigued.\n\nTake any of the following actions you choose in any order: Step, Strike against a target within your firearm’s first range increment, and Interact to reload. If you attempted a Strike and it succeeded, you can repeat these three actions again in any order. If you attempted a Strike in the second set and succeeded, you can repeat the actions one last time.\n\nAfter using Dance of Thunder, you become fatigued for 1 minute.", [Trait.Concentrate, GunslingerTraits.Gunslinger]);
+            AddDanceOfThunderLogic(danceOfThunder);
+            yield return danceOfThunder;
 
             // Dedication and Archetype
             Feat drifterDedication = new Feat(GunslingerFeatNames.WayOfTheDrifterDedication, "The way of the Drifter.", "You become trained in Acrobatics.", [], null)
@@ -635,50 +769,7 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger
             {
                 self.ProvideMainAction = (QEffect pairedShotEffect) =>
                 {
-                    if (pairedShotEffect.Owner.HeldItems.Count(item => FirearmUtilities.IsItemFirearmOrCrossbow(item) && FirearmUtilities.IsItemLoaded(item) && !item.HasTrait(FirearmTraits.Misfired) && item.WeaponProperties != null) != 2)
-                    {
-                        return null;
-                    }
-
-                    // Sets up the action effect by grabbing both items, and determining the minimum max range between them
-                    int currentMap = self.Owner.Actions.AttackedThisManyTimesThisTurn;
-                    Item firstHeldItem = self.Owner.HeldItems[0];
-                    Item secondHeldItem = self.Owner.HeldItems[1];
-                    int maxRange = Math.Min(firstHeldItem.WeaponProperties.MaximumRange, secondHeldItem.WeaponProperties.MaximumRange);
-
-                    // Returns the action which will make two strikes, one with each weapon
-                    return new ActionPossibility(new CombatAction(pairedShotEffect.Owner, new SideBySideIllustration(firstHeldItem.Illustration, secondHeldItem.Illustration), "Paired Shots", [Trait.Basic, Trait.IsHostile], pairedShotsFeat.RulesText, Target.Ranged(maxRange)).WithActionCost(2).WithEffectOnChosenTargets(async delegate (Creature attacker, ChosenTargets targets)
-                    {
-                        if (targets.ChosenCreature != null)
-                        {
-                            //// A crash happens if the sound effect of the second weapon is too long and is still playing, so a swap is needed 
-                            //SfxName? replacementSfx = null;
-                            //if (firstHeldItem.WeaponProperties != null && secondHeldItem.WeaponProperties != null && firstHeldItem.WeaponProperties.Sfx == secondHeldItem.WeaponProperties.Sfx)
-                            //{
-                            //    if (secondHeldItem.HasTrait(Trait.Crossbow))
-                            //    {
-                            //        replacementSfx = (firstHeldItem.WeaponProperties.Sfx == SfxName.Bow) ? SfxName.Fist : SfxName.Bow;
-                            //    }
-                            //    else if (secondHeldItem.HasTrait(Trait.Firearm))
-                            //    {
-                            //        replacementSfx = (firstHeldItem.WeaponProperties.Sfx == FirearmSFXNames.SmallFirearm1) ? FirearmSFXNames.SmallFirearm2 : FirearmSFXNames.SmallFirearm1;
-                            //    }
-
-                            //    if (replacementSfx != null)
-                            //    {
-                            //        secondHeldItem.WeaponProperties.Sfx = (SfxName)replacementSfx;
-                            //    }
-                            //}
-
-                            await pairedShotEffect.Owner.MakeStrike(targets.ChosenCreature, firstHeldItem, currentMap);
-                            await pairedShotEffect.Owner.MakeStrike(targets.ChosenCreature, secondHeldItem, currentMap);
-
-                            //if (replacementSfx != null && firstHeldItem.WeaponProperties != null && secondHeldItem.WeaponProperties != null)
-                            //{
-                            //    secondHeldItem.WeaponProperties.Sfx = firstHeldItem.WeaponProperties.Sfx;
-                            //}
-                        }
-                    }));
+                    return new ActionPossibility(CreateActionForDoubleShooting(pairedShotEffect.Owner, "Paired Shots", [Trait.Basic, Trait.IsHostile], pairedShotsFeat.RulesText, 2, map: self.Owner.Actions.AttackedThisManyTimesThisTurn));
                 };
             });
         }
@@ -902,18 +993,7 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger
                 {
                     StateCheck = (QEffect permanentState) =>
                     {
-                        // Collects the unique bombs carried or held
-                        List<Item> heldBombs = permanentState.Owner.HeldItems.Concat(permanentState.Owner.CarriedItems).Where(item => item.HasTrait(Trait.Alchemical) && item.HasTrait(Trait.Bomb)).ToList();
-                        HashSet<string> uniqueBombNames = new HashSet<string>(heldBombs.Select(bomb => bomb.Name).ToList());
-                        List<Item> uniqueBombsHeld = new List<Item>();
-                        foreach (string bombName in uniqueBombNames)
-                        {
-                            Item? matchingBomb = heldBombs.FirstOrDefault(bomb => bomb.Name == bombName);
-                            if (matchingBomb != null)
-                            {
-                                uniqueBombsHeld.Add(matchingBomb);
-                            }
-                        }
+                        List<Item> uniqueBombsHeld = GetAllUniqueBombs(permanentState.Owner);
 
                         permanentState.ProvideActionIntoPossibilitySection = (QEffect alchemicalShotEffect, PossibilitySection possibilitySection) =>
                         {
@@ -944,12 +1024,12 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger
                                         alchemicalShotAction.ActionCost = 2;
 
                                         // The shot will be fired and remove the selected bomb
-                                        alchemicalShotAction.WithEffectOnEachTarget(async delegate (CombatAction pistolTwirl, Creature attacker, Creature defender, CheckResult result)
+                                        alchemicalShotAction.WithEffectOnEachTarget(async delegate (CombatAction action, Creature attacker, Creature defender, CheckResult result)
                                         {
                                             if (defender != null)
                                             {
                                                 result = await permanentState.Owner.MakeStrike(defender, alchemicalBombLoadedWeapon);
-                                                pistolTwirl.CheckResult = result;
+                                                action.CheckResult = result;
                                                 FirearmUtilities.DischargeItem(item);
                                                 for (int i = 0; i < permanentState.Owner.HeldItems.Count; i++)
                                                 {
@@ -983,7 +1063,7 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger
                                             {
                                                 return Usability.NotUsable("Needs to be reloaded.");
                                             }
-                                            else if (heldBombs.Count == 0)
+                                            else if (GetAllHeldBombs(owner).Count == 0)
                                             {
                                                 return Usability.NotUsable("You have no more alchemical bombs.");
                                             }
@@ -1260,11 +1340,38 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger
                 {
                     if (FirearmUtilities.IsItemFirearmOrCrossbow(item) && FirearmUtilities.IsItemLoaded(item) && !item.HasTrait(Trait.TwoHanded) && item.WeaponProperties != null)
                     {
-                        // Creates the action and handles the success results of the actions
-                        CombatAction pistolTwirlAction = new CombatAction(self.Owner, new SideBySideIllustration(item.Illustration, IllustrationName.Feint), "Pistol Twirl", [Trait.Basic], pistolTwirlFeat.RulesText, Target.Ranged(item.WeaponProperties.RangeIncrement)).WithActionCost(1).WithItem(item)
-                        .WithActiveRollSpecification(new ActiveRollSpecification(TaggedChecks.SkillCheck(Skill.Deception), Checks.DefenseDC(Defense.Perception)))
-                        .WithEffectOnEachTarget(async delegate (CombatAction pistolTwirl, Creature attacker, Creature defender, CheckResult result)
+                        bool hasShowstopper = self.Owner.HasFeat(GunslingerFeatNames.Showstopper);
+
+                        Target target = (hasShowstopper) ?
+                            Target.EnemiesOnlyEmanation(item.WeaponProperties.RangeIncrement) :
+                            Target.Ranged(item.WeaponProperties.RangeIncrement);
+
+                        string description = pistolTwirlFeat.RulesText;
+                        if (hasShowstopper)
                         {
+                            description = pistolTwirlFeat.RulesText.Replace("an opponent", "{Blue}all opponents{/Blue}").Replace("If you succeed,", "{Blue}For each foe you succeed,{/Blue}").Replace("On a critical failure,", "{Blue}For each foe you critical fail,{/Blue}");
+                        }
+
+                        // Creates the action and handles the success results of the actions
+                        CombatAction pistolTwirlAction = new CombatAction(self.Owner, new SideBySideIllustration(item.Illustration, IllustrationName.Feint), "Pistol Twirl", [Trait.Basic], description, target).WithActionCost(1).WithItem(item)
+                        .WithActiveRollSpecification(new ActiveRollSpecification(TaggedChecks.SkillCheck(Skill.Deception), Checks.DefenseDC(Defense.Perception)))
+                        .WithActionId(GunslingerActionIDs.PistolTwirl);
+                        pistolTwirlAction.WithEffectOnEachTarget(async delegate (CombatAction pistolTwirl, Creature attacker, Creature defender, CheckResult result)
+                        {
+                            if (attacker.HasEffect(GunslingerQEIDs.ShowstopperRoll))
+                            {
+                                QEffect? showstopperRoll = attacker.QEffects.FirstOrDefault(qEffect => qEffect.Id == GunslingerQEIDs.ShowstopperRoll);
+
+                                if (showstopperRoll != null && showstopperRoll.Tag != null && showstopperRoll.Tag is int d20Roll)
+                                {
+                                    CheckBreakdown breakdown = CombatActionExecution.BreakdownAttack(pistolTwirlAction, defender);
+                                    CheckBreakdownResult breakdownResult = new CheckBreakdownResult(breakdown, d20Roll);
+                                    string resultString = breakdown.DescribeWithFinalRollTotal(breakdownResult);
+                                    defender.Battle.Log("Vs. " + defender + $" ({breakdownResult.D20Roll + breakdown.TotalCheckBonus.WithPlus()}={breakdownResult.D20Roll + breakdown.TotalCheckBonus} vs. {breakdown.TotalDC}).", pistolTwirlAction.Name, resultString);
+                                    result = breakdownResult.CheckResult;
+                                }
+                            }
+
                             switch (result)
                             {
                                 case CheckResult.CriticalSuccess:
@@ -1321,6 +1428,12 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger
                                     break;
                             }
                         });
+
+                        if (hasShowstopper)
+                        {
+                            pistolTwirlAction.WithNoSaveFor((CombatAction action, Creature creature) => true);
+                        }
+
                         return pistolTwirlAction;
                     }
 
@@ -1891,7 +2004,17 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger
                                         {
                                             if (action.ActionId == GunslingerActionIDs.PistolerosChallenge)
                                             {
-                                                qfYouTakeAction.ExpiresAt = ExpirationCondition.Immediately;
+                                                if (!qfYouTakeAction.Owner.HasFeat(GunslingerFeatNames.ComeAtMe))
+                                                {
+                                                    qfYouTakeAction.ExpiresAt = ExpirationCondition.Immediately;
+                                                }
+                                                else
+                                                {
+                                                    foreach (QEffect qEffect in qfYouTakeAction.Owner.QEffects.Where(qEffect => qEffect.Id == GunslingerQEIDs.PistolerosChallenge && qEffect.Tag == action.ChosenTargets?.ChosenCreature))
+                                                    {
+                                                        qEffect.ExpiresAt = ExpirationCondition.Immediately;
+                                                    }
+                                                }
                                             }
                                         }
                                     };
@@ -2454,10 +2577,11 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger
                     if ((action.SavingThrow?.Defense == Defense.Fortitude || action.SavingThrow?.Defense == Defense.Will) && result.CheckResult <= CheckResult.Failure && reroll.Tag is bool canUse && canUse)
                     {
                         Creature owner = reroll.Owner;
-                        if (await owner.AskToUseReaction("You rolled a " + result.CheckResult.HumanizeLowerCase2() + "against " + action + ". Use Grit and Tenacity to reroll the save with a +2 circumstance bonus?"))
+                        if (await owner.AskToUseReaction("You rolled a " + result.CheckResult.HumanizeLowerCase2() + " against " + action + ". Use Grit and Tenacity to reroll the save with a +2 circumstance bonus?"))
                         {
                             owner.AddQEffect(new QEffect(ExpirationCondition.Ephemeral)
                             {
+                                Id = GunslingerQEIDs.GritAndTenacity,
                                 BonusToDefenses = (QEffect bonusToSave, CombatAction? action, Defense defense) =>
                                 {
                                     return new Bonus(2, BonusType.Circumstance, "Grit and Tenacity", true);
@@ -2571,6 +2695,1047 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger
                     }
 
                     return null;
+                };
+            });
+        }
+
+        /// <summary>
+        /// Adds the logic for the Deflecting Shot feat
+        /// </summary>
+        /// <param name="deflectingShotFeat">The Deflecting Shot true feat object</param>
+        private static void AddDeflectingShotLogic(TrueFeat deflectingShotFeat)
+        {
+            // Provides the effect that adds the Deflecting Shot as a reaction
+            deflectingShotFeat.WithPermanentQEffect("Give an ally +2 AC to triggering attacks", delegate (QEffect self)
+            {
+                self.StateCheck = async (QEffect stateCheck) =>
+                {
+                    Creature owner = stateCheck.Owner;
+
+                    foreach (Creature ally in owner.Battle.AllCreatures.Where(creature => owner.FriendOfAndNotSelf(creature)))
+                    {
+                        ally.AddQEffect(new QEffect(ExpirationCondition.Ephemeral)
+                        {
+                            YouAreTargetedByARoll = async (deflectingShotEffect, action, result) =>
+                            {
+                                Creature allyOwner = deflectingShotEffect.Owner;
+
+                                List<Item> heldFirearmsOrCrossbows = owner.HeldItems.Where(item => FirearmUtilities.IsItemFirearmOrCrossbow(item)).ToList();
+
+                                if (result.CheckResult >= CheckResult.Success &&
+                                    (action.HasTrait(Trait.Strike) || action.HasTrait(Trait.Attack)) &&
+                                    action.ActiveRollSpecification != null &&
+                                    owner.HasLineOfEffectTo(action.Owner) < CoverKind.Blocked &&
+                                    owner.Actions.CanTakeReaction() &&
+                                    heldFirearmsOrCrossbows.Where(weapon => weapon.WeaponProperties != null).Any(weapon => owner.DistanceTo(action.Owner) <= weapon.WeaponProperties!.RangeIncrement)
+                                    )
+                                {
+                                    if (result.GetCircumstanceBonusThresholdNeededToDowngrade() <= 2)
+                                    {
+                                        CheckResult lesser = result.CheckResult - 1;
+                                        if (await owner.AskToUseReaction($"{allyOwner.Name} is about to be hit by " + action.Name + ".\n"
+                                                                                  + "Use Deflecting Shot and downgrade the " + result.CheckResult.HumanizeTitleCase2() + " into a " + lesser.HumanizeTitleCase2() + "?"))
+                                        {
+                                            QEffect allyQEffect = new QEffect("DeflectingShotBonus", "[technical]")
+                                            {
+                                                Tag = action,
+                                                BonusToDefenses = (QEffect bonusToDefense, CombatAction? actionForDefense, Defense defense) =>
+                                                {
+                                                    if (defense == Defense.AC && action == actionForDefense)
+                                                    {
+                                                        return new Bonus(2, BonusType.Circumstance, "Deflecting Shot");
+                                                    }
+
+                                                    return null;
+                                                }
+                                            };
+                                            action.Owner.AddQEffect(new QEffect()
+                                            {
+                                                AfterYouTakeAction = async (QEffect afterActionEffect, CombatAction afterAction) =>
+                                                {
+                                                    if (afterAction == action)
+                                                    {
+                                                        afterActionEffect.ExpiresAt = ExpirationCondition.Immediately;
+                                                    }
+                                                },
+                                                WhenExpires = (QEffect expires) =>
+                                                {
+                                                    allyQEffect.ExpiresAt = ExpirationCondition.Immediately;
+                                                }
+                                            });
+
+                                            allyOwner.AddQEffect(allyQEffect);
+                                            owner.Overhead("deflecting shot", Color.Lime, owner + " used deflecting shot as a reaction.");
+                                            return true;
+                                        }
+                                    }
+                                }
+
+                                return false;
+                            },
+                        });
+                    }
+                };
+            });
+        }
+
+        /// <summary>
+        /// Adds the logic for the Deflecting Shot feat
+        /// </summary>
+        /// <param name="deflectingShotFeat">The Deflecting Shot true feat object</param>
+        private static void AddCalledShotLogic(TrueFeat deflectingShotFeat)
+        {
+            // Provides the effect that adds the Deflecting Shot as a action
+            deflectingShotFeat.WithPermanentQEffect("Strike and give a chosen effect on hit", delegate (QEffect self)
+            {
+                self.YouBeginAction = async (QEffect actionEffect, CombatAction action) =>
+                {
+                    if (action.ActionId == GunslingerActionIDs.CalledShot)
+                    {
+                        ChoiceButtonOption chosenOption = await actionEffect.Owner.AskForChoiceAmongButtons(action.Illustration, "Call your shot:\n`{b}Arms{/b} The target is enfeebled 2 until the end of your next turn. On a critical hit, it's also enfeebled 1 for 1 minute\n{b}Head{/b} The target is stupefied 2 until the end of your next turn. On a critical hit, it's also stupefied 1 for 1 minute.\n{b}Legs{/b} The target takes a –10-foot status penalty to its Speeds until the end of your next turn. On a critical hit, it also takes a –5-foot penalty to its Speeds for 1 minute.", "Arms", "Head", "Legs");
+                        actionEffect.Tag = chosenOption.Index;
+                    }
+                };
+                self.AfterYouTakeAction = async (QEffect actionEffect, CombatAction action) =>
+                {
+                    if (action.ActionId == GunslingerActionIDs.CalledShot && actionEffect.Tag != null)
+                    {
+                        actionEffect.Tag = null;
+                    }
+                };
+                self.ProvideStrikeModifier = (Item item) =>
+                {
+                    if (!item.HasTrait(Trait.Melee))
+                    {
+                        Creature owner = self.Owner;
+                        CombatAction calledShotAction = owner.CreateStrike(item);
+                        calledShotAction.Name = $"Called Shot";
+                        calledShotAction.WithActionCost(2);
+                        calledShotAction.WithActionId(GunslingerActionIDs.CalledShot);
+                        calledShotAction.Illustration = new SideBySideIllustration(item.Illustration, IllustrationName.TripleShot);
+                        calledShotAction.Item = item;
+                        calledShotAction.Description = StrikeRules.CreateBasicStrikeDescription3(calledShotAction.StrikeModifiers, prologueText: "Choose arms, head or legs which will give the following effects:\n{b}Arms{/b} The target is enfeebled 2 until the end of your next turn. On a critical hit, it's also enfeebled 1 for 1 minute\n{b}Head{/b} The target is stupefied 2 until the end of your next turn. On a critical hit, it's also stupefied 1 for 1 minute.\n{b}Legs{/b} The target takes a –10-foot status penalty to its Speeds until the end of your next turn. On a critical hit, it also takes a –5-foot penalty to its Speeds for 1 minute.\n\n");
+                        calledShotAction.StrikeModifiers.OnEachTarget = async (Creature attacker, Creature defender, CheckResult result) =>
+                        {
+                            if (self.Tag != null && self.Tag is int choiceIndex)
+                            {
+                                QEffect? successEffect = null;
+
+                                if (choiceIndex == 2)
+                                {
+                                    successEffect = QEffect.PenaltyToSpeed(2, BonusType.Status);
+                                }
+                                else if (choiceIndex == 1)
+                                {
+
+
+                                    successEffect = QEffect.Stupefied(2);
+                                }
+                                else
+                                {
+                                    successEffect = QEffect.Enfeebled(2);
+                                }
+
+                                if (successEffect != null && result >= CheckResult.Success)
+                                {
+                                    successEffect.ExpiresAt = ExpirationCondition.ExpiresAtEndOfSourcesTurn;
+                                    successEffect.CannotExpireThisTurn = true;
+                                    successEffect.Source = attacker;
+                                    defender.AddQEffect(successEffect);
+
+                                    if (result == CheckResult.CriticalSuccess)
+                                    {
+                                        if (choiceIndex == 2)
+                                        {
+                                            QEffect critSpeedPenalty = QEffect.PenaltyToSpeed(1, BonusType.Status);
+                                            critSpeedPenalty.ExpiresAt = ExpirationCondition.Never;
+                                            critSpeedPenalty.Source = attacker;
+                                            defender.AddQEffect(critSpeedPenalty);
+
+                                            attacker.AddQEffect(new QEffect(ExpirationCondition.CountsDownAtStartOfSourcesTurn)
+                                            {
+                                                Value = 10,
+                                                Source = attacker,
+                                                WhenExpires = (QEffect expires) =>
+                                                {
+                                                    critSpeedPenalty.ExpiresAt = ExpirationCondition.Immediately;
+                                                }
+                                            });
+                                        }
+                                        else
+                                        {
+                                            attacker.AddQEffect(new QEffect(ExpirationCondition.CountsDownAtStartOfSourcesTurn)
+                                            {
+                                                Value = 10,
+                                                Source = attacker,
+                                                StateCheck = (QEffect stateCheck) =>
+                                                {
+                                                    QEffect critSpenalty = (choiceIndex == 0) ? QEffect.Enfeebled(1) : QEffect.Stupefied(1);
+                                                    critSpenalty.ExpiresAt = ExpirationCondition.Ephemeral;
+                                                    defender.AddQEffect(critSpenalty);
+                                                }
+                                            });
+                                        }
+                                    }
+                                }
+                            }
+                        };
+
+                        return calledShotAction;
+                    }
+
+                    return null;
+                };
+            });
+        }
+
+        /// <summary>
+        /// Adds the logic for the Twin Shot Knockdown feat
+        /// </summary>
+        /// <param name="twinShotKnockdownFeat">The Twin Shot Knockdown true feat object</param>
+        private static void AddTwinShotKnockdownLogic(TrueFeat twinShotKnockdownFeat)
+        {
+            // Provides the effect that adds the Twin Shot Knockdown as a action
+            twinShotKnockdownFeat.WithPermanentQEffect("Make two Strikes with two weapons and potentially knock the target prone.", delegate (QEffect self)
+            {
+                self.ProvideMainAction = (QEffect pairedShotEffect) =>
+                {
+                    return new ActionPossibility(CreateActionForDoubleShooting(pairedShotEffect.Owner, "Twin Shot Knockdown", [Trait.Basic, Trait.IsHostile], twinShotKnockdownFeat.RulesText, 2, twinShotKnockdown: true));
+                };
+            });
+        }
+
+        /// <summary>
+        /// Adds the logic for the Rebounding Assult feat
+        /// </summary>
+        /// <param name="reboundingAssultFeat">The Rebounding Assult true feat object</param>
+        private static void AddReboundingAssultLogic(TrueFeat reboundingAssultFeat)
+        {
+            // Provides the effect that adds the Rebounding Assult as a action
+            reboundingAssultFeat.WithPermanentQEffect("Strike with a melee weapon and a shot for additional damage.", delegate (QEffect self)
+            {
+                self.ProvideMainAction = (QEffect reboundingAssultEffect) =>
+                {
+                    Creature owner = reboundingAssultEffect.Owner;
+                    // Sets up the action effect by grabbing both items, and determining the minimum max range between them
+                    Illustration illustration = IllustrationName.TwoActions;
+                    int maxRange = -1;
+
+                    List<Item> heldFirearmsOrCrossbows = owner.HeldItems.Where(item => FirearmUtilities.IsItemFirearmOrCrossbow(item)).ToList();
+                    Item? firearm = owner.HeldItems.FirstOrDefault(item => FirearmUtilities.IsItemFirearmOrCrossbow(item) && !item.HasTrait(Trait.TwoHanded));
+                    Item? melee = owner.HeldItems.FirstOrDefault(item => item.HasTrait(Trait.Melee) && item.WeaponProperties != null && (item.WeaponProperties.DamageKind == DamageKind.Bludgeoning || item.WeaponProperties.DamageKind == DamageKind.Slashing) && !item.HasTrait(Trait.TwoHanded));
+
+                    if (firearm != null && melee != null)
+                    {
+                        illustration = new SideBySideIllustration(firearm.Illustration, melee.Illustration);
+                        int throwRange = melee.WeaponProperties?.Throwable ?? false ? melee.WeaponProperties.MaximumRange : 2;
+                        maxRange = Math.Min(firearm.WeaponProperties?.MaximumRange ?? -1, throwRange);
+                    }
+                    else if (firearm != null && firearm.WeaponProperties != null)
+                    {
+                        illustration = firearm.Illustration;
+                        maxRange = firearm.WeaponProperties.MaximumRange;
+                    }
+                    else if (melee != null && melee.WeaponProperties != null)
+                    {
+                        illustration = melee.Illustration;
+                        maxRange = melee.WeaponProperties.Throwable ? melee.WeaponProperties.MaximumRange : 2;
+                    }
+
+                    CombatAction reboundingAssultAction = new CombatAction(owner, illustration, "Rebounding Assult", [Trait.Basic, Trait.IsHostile], reboundingAssultFeat.RulesText, Target.Ranged(maxRange)
+                        .WithAdditionalConditionOnTargetCreature((Creature attacker, Creature defender) =>
+                        {
+                            if (firearm == null && melee == null)
+                            {
+                                return Usability.NotUsable("No matching firearm or melee weapon");
+                            }
+                            else if (firearm == null)
+                            {
+                                return Usability.NotUsable("No matching firearm");
+                            }
+                            else if (melee == null)
+                            {
+                                return Usability.NotUsable("No matching meleee weapon");
+                            }
+                            else if (!FirearmUtilities.IsItemLoaded(firearm))
+                            {
+                                return Usability.NotUsable("Firearm is not loaded");
+                            }
+                            else if (firearm.HasTrait(FirearmTraits.Misfired))
+                            {
+                                return Usability.NotUsable("Firearm is jammed");
+                            }
+
+                            return Usability.Usable;
+                        }))
+                        .WithActionCost(2)
+                        .WithEffectOnChosenTargets(async (Creature attacker, ChosenTargets targets) =>
+                        {
+                            Creature? target = targets.ChosenCreature;
+                            if (target != null && firearm != null && melee != null)
+                            {
+                                bool tempThrowable = false;
+                                if (melee.WeaponProperties != null && !melee.WeaponProperties.Throwable)
+                                {
+                                    tempThrowable = true;
+                                    melee.WeaponProperties.Throwable = true;
+                                    melee.WeaponProperties.WithRangeIncrement(2);
+                                }
+
+                                int originalMap = owner.Actions.AttackedThisManyTimesThisTurn;
+
+                                CombatAction firearmStrike = owner.CreateStrike(firearm, originalMap +1).WithActionCost(0);
+                                CheckResult rangedResult = await owner.MakeStrike(firearmStrike, target);
+
+                                CombatAction thrownStrike = StrikeRules.CreateStrike(attacker, melee, RangeKind.Ranged, originalMap, true).WithActionCost(0);
+
+                                if (rangedResult >= CheckResult.Success)
+                                {
+                                    thrownStrike.WithExtraTrait(Trait.ReturnOnHit);
+                                    thrownStrike.StrikeModifiers.QEffectForStrike = new QEffect()
+                                    {
+                                        YourStrikeMayDealPrecisionDamage = (QEffect percisionEffect, CombatAction action, Creature defender) =>
+                                        {
+                                            if (action == thrownStrike)
+                                            {
+                                                return DiceFormula.FromText("1d6", "Rebounding Assault");
+                                            }
+                                            return null;
+                                        }
+                                    };
+                                }
+
+                                CheckResult meleeResult = await owner.MakeStrike(thrownStrike, target);
+
+                                if (tempThrowable && melee.WeaponProperties != null)
+                                {
+                                    melee.WeaponProperties.Throwable = false;
+                                    melee.WeaponProperties.WithRangeIncrement(-1);
+                                }
+
+                                owner.Battle.Log(new LogLine("{b}NOTE:{/b} Melee-thrown Strike was made first, the animations and log are out of order due to technical limitations."));
+                            }
+                        });
+
+                    return new ActionPossibility(reboundingAssultAction);
+                };
+            });
+        }
+
+        /// <summary>
+        /// Adds the logic for the Flesh Wound feat
+        /// </summary>
+        /// <param name="fleshWoundFeat">The Flesh Wound true feat object</param>
+        private static void AddFleshWoundLogic(TrueFeat fleshWoundFeat)
+        {
+            // Provides the effect that adds the Flesh Wound as a action
+            fleshWoundFeat.WithPermanentQEffect("Make a ranged Strike that deals damage even on a miss.", delegate (QEffect self)
+            {
+                self.ProvideStrikeModifier = (Item item) =>
+                {
+                    Creature owner = self.Owner;
+
+                    if (!item.HasTrait(Trait.Melee) || item.HasTrait(Trait.Ranged))
+                    {
+                        CombatAction fleshWoundAction = owner.CreateStrike(item).WithActionCost(1);
+                        fleshWoundAction.Illustration = new SideBySideIllustration(item.Illustration, IllustrationName.PersistentBleed);
+                        fleshWoundAction.Name = "Flesh Wound";
+                        fleshWoundAction.Description = StrikeRules.CreateBasicStrikeDescription3(fleshWoundAction.StrikeModifiers, additionalFailureText: "Though your attack misses, it still deals one die of damage plus any damage from your weapon specialization class feature. This uses your weapon's normal damage die and damage type. This attack doesn't add extra damage from any other sources or abilities.");
+                        fleshWoundAction.StrikeModifiers.OnEachTarget = async (Creature attacker, Creature defender, CheckResult result) =>
+                        {
+                            if (result == CheckResult.Failure && item.WeaponProperties != null) 
+                            {
+                                CombatAction dummyFleshWoundAction = new CombatAction(owner, item.Illustration, "Flesh Wound", [], "Dummy Flesh Wound", fleshWoundAction.Target);
+                                int weaponSpecDamage = attacker.Proficiencies.Get(item.Traits) switch { Proficiency.Expert => 2, Proficiency.Master => 3, Proficiency.Legendary => 4, _ => 0 };
+                                await CommonSpellEffects.DealDirectDamage(dummyFleshWoundAction, defender, $"1d{item.WeaponProperties.DamageDieSize}+{weaponSpecDamage}", item.WeaponProperties.DamageKind);
+                            }
+                        };
+
+                        return fleshWoundAction;
+                    }
+
+                    return null;
+                };
+            });
+        }
+
+        /// <summary>
+        /// Adds the logic for the Shattering Shot feat
+        /// </summary>
+        /// <param name="shatteringShotFeat">The Shattering Shot true feat object</param>
+        private static void AddShatteringShotLogic(TrueFeat shatteringShotFeat)
+        {
+            // Provides the effect that adds the Shattering Shot as a action
+            shatteringShotFeat.WithPermanentQEffect("Throw a bomb and shot it to damage all within 15 ft", delegate (QEffect self)
+            {
+                self.StateCheck = (QEffect stateCheck) =>
+                {
+                    Creature owner = stateCheck.Owner;
+
+                    List<Item> heldBombs = GetAllHeldBombs(owner);
+                    List<Item> uniqueBombsHeld = GetAllUniqueBombs(owner);
+
+                    stateCheck.ProvideActionIntoPossibilitySection = (QEffect possibilitySectionEffect, PossibilitySection possibilitySection) =>
+                    {
+                        if (possibilitySection.PossibilitySectionId == PossibilitySectionId.MainActions)
+                        {
+                            SubmenuPossibility alchemicalShotMenu = new SubmenuPossibility(IllustrationName.Bomb, "Shattering Shot");
+
+                            foreach (Item item in owner.HeldItems.Where(item => FirearmUtilities.IsItemFirearmOrCrossbow(item) && item.WeaponProperties != null))
+                            {
+                                // Creates a Alchemical Shot button
+                                PossibilitySection alchemicalShotSection = new PossibilitySection(item.Name);
+
+                                // For each bomb the bomb will be added as a strike modifier for weapon
+                                foreach (Item bomb in uniqueBombsHeld)
+                                {
+                                    if (item.WeaponProperties != null)
+                                    {
+                                        // TODO: flag
+                                        if (bomb.WeaponProperties == null)
+                                        {
+                                            continue;
+                                        }
+
+                                        // Adjusts the damage type and creates a tempory item that will be used instead of the normal weapon.
+                                        DamageKind alchemicalDamageType = (bomb != null && bomb.WeaponProperties != null) ? bomb.WeaponProperties.DamageKind : item.WeaponProperties.DamageKind;
+                                        Item alchemicalBombLoadedWeapon = new Item(item.Illustration, item.Name, item.Traits.ToArray())
+                                        {
+                                            WeaponProperties = new WeaponProperties(item.WeaponProperties.Damage, alchemicalDamageType) { Sfx = item.WeaponProperties.Sfx }.WithRangeIncrement(item.WeaponProperties.RangeIncrement)
+                                        };
+
+                                        DamageKind bombDamageKind = bomb.WeaponProperties.DamageKind;
+                                        string bombDamage = bomb.WeaponProperties.Damage;
+                                        if (bomb.WeaponProperties.AdditionalFlatBonus > 0)
+                                        {
+                                            bombDamage += $"+{bomb.WeaponProperties.AdditionalFlatBonus}";
+                                        }
+                                        CombatAction shatteringShotAction = new CombatAction(owner, new SideBySideIllustration(item.Illustration, bomb.Illustration), "Shattering Shot (" + bomb.Name + ")", [],
+                                            "You fling a {Blue}" + bomb.BaseHumanName + "{/Blue} into the air and then shoot it with your gun before it falls, raining destruction down over a wide area. If necessary, you Interact to draw the bomb and regrip your weapon. You throw your bomb to the corner of a square within {Blue}" + (5 * item.WeaponProperties.RangeIncrement).ToString() + " ft{/Blue} and shoot it with your firearm. All creatures in a 15-foot burst of the bomb take {Blue}" + bombDamage + " " + bombDamageKind.ToString()  + "{/Blue} damage with a basic Reflex save against your class DC {Blue}(" + owner.ClassDC().ToString() + "){/Blue}. They don't take any splash or persistent damage the bomb would deal normally.", Target.Burst(item.WeaponProperties.RangeIncrement, 3)
+                                            .WithAdditionalRequirementOnCaster((Creature attacker) =>
+                                            {
+                                                if (!FirearmUtilities.IsItemLoaded(item))
+                                                {
+                                                    return Usability.NotUsable($"{item.BaseHumanName} is not loaded");
+                                                }
+                                                else if (item.HasTrait(FirearmTraits.Misfired))
+                                                {
+                                                    return Usability.NotUsable($"{item.BaseHumanName} is jammed from a misfire");
+                                                }
+
+                                                return Usability.Usable;
+                                            }))
+                                            .WithActionCost(1)
+                                            .WithSavingThrow(new SavingThrow(Defense.Reflex, owner.ClassDC()));
+
+                                        // The shot will be fired and remove the selected bomb
+                                        shatteringShotAction.WithEffectOnEachTarget(async delegate (CombatAction action, Creature attacker, Creature defender, CheckResult result)
+                                        {
+                                            await CommonSpellEffects.DealBasicDamage(action, attacker, defender, result, bombDamage, bombDamageKind);
+
+                                            for (int i = 0; i < owner.HeldItems.Count; i++)
+                                            {
+                                                if (owner.HeldItems.Contains(bomb))
+                                                {
+                                                    owner.HeldItems.Remove(bomb);
+                                                    break;
+                                                }
+                                                else if (owner.CarriedItems.Contains(bomb))
+                                                {
+                                                    owner.CarriedItems.Remove(bomb);
+                                                }
+                                            }
+                                        });
+                                        shatteringShotAction.WithEffectOnSelf((Creature attacker) =>
+                                        {
+                                            FirearmUtilities.DischargeItem(item);
+                                        }); 
+
+                                        alchemicalShotSection.AddPossibility(new ActionPossibility(shatteringShotAction));
+                                    }
+
+                                }
+                                alchemicalShotMenu.Subsections.Add(alchemicalShotSection);
+                            }
+
+                            return alchemicalShotMenu;
+                        }
+
+                        return null;
+                    };
+                };
+            });
+        }
+
+        /// <summary>
+        /// Adds the logic for the Unshakable Grit feat
+        /// </summary>
+        /// <param name="unshakableGritFeat">The Unshakable Grit true feat object</param>
+        private static void AddUnshakableGritLogic(TrueFeat unshakableGritFeat)
+        {
+            // Provides the effect that adds the Unshakable Grit as a action
+            unshakableGritFeat.WithPermanentQEffect("If the reroll granted to you by your Grit and Tenacity reaction is a success, you get a critical success instead; if it's a critical failure, you get a failure instead.", delegate (QEffect self)
+            {
+                self.AdjustSavingThrowCheckResult = (QEffect savingThrowAdjustEffect, Defense defense, CombatAction action, CheckResult result) =>
+                {
+                    if (self.Owner.HasEffect(GunslingerQEIDs.GritAndTenacity))
+                    {
+                        if (result == CheckResult.CriticalFailure)
+                        {
+                            return CheckResult.Failure;
+                        }
+                        else if (result == CheckResult.Success)
+                        {
+                            return CheckResult.CriticalSuccess;
+                        }
+                    }
+
+                    return result;
+                };
+            });
+        }
+
+        /// <summary>
+        /// Adds the logic for the Deadeye feat
+        /// </summary>
+        /// <param name="deadeyeFeat">The Deadeye true feat object</param>
+        private static void AddDeadeyeLogic(TrueFeat deadeyeFeat)
+        {
+            // Provides the effect that adds the Deadeye as a action
+            deadeyeFeat.WithPermanentQEffect("See invisible creatures as only concealed until start of your next turn.", delegate (QEffect self)
+            {
+                self.ProvideMainAction = (QEffect deadeyeEffect) =>
+                {
+                    Creature owner = deadeyeEffect.Owner;
+                    return new ActionPossibility(new CombatAction(owner, IllustrationName.Action, "Deadeye", [Trait.Concentrate], deadeyeFeat.RulesText, Target.Self())
+                        .WithActionCost(1)
+                        .WithEffectOnSelf(async (Creature self) =>
+                        {
+                            self.AddQEffect(QEffect.SeeInvisibility().WithExpirationAtStartOfOwnerTurn());
+                            CommonStealthActions.ThisCreatureGainedTheAbilityToSeeInvisible(self);
+                        }));
+                };
+            });
+        }
+
+        /// <summary>
+        /// Adds the logic for the Blast Tackle feat
+        /// </summary>
+        /// <param name="deadeyeFeat">The Blast Tackle true feat object</param>
+        private static void AddBlastTackleLogic(TrueFeat blastTackleFeat)
+        {
+            // Provides the effect that adds the Blast Tackle as a action
+            blastTackleFeat.WithPermanentQEffect("See invisible creatures as only concealed until start of your next turn.", delegate (QEffect self)
+            {
+                self.ProvideStrikeModifier = (Item item) =>
+                {
+                    if (item.HasTrait(Trait.TwoHanded) && FirearmUtilities.IsItemFirearmOrCrossbow(item))
+                    {
+                        Creature owner = self.Owner;
+                        CombatAction blastTackleAction = new CombatAction(owner, IllustrationName.TwoActions, "Blast Tackle", [], blastTackleFeat.RulesText, Target.ReachWithWeaponOfTrait(Trait.Grapple)
+                            .WithAdditionalConditionOnTargetCreature(new TargetMustNotBeTwoSizesAboveYouCreatureTargetingRequirement())
+                            .WithAdditionalConditionOnTargetCreature(new CombatManeuverCorporealityCreatureTargetingRequirement())
+                            .WithAdditionalConditionOnTargetCreature((Creature attacker, Creature defender) =>
+                            {
+                                if (!item.HasTrait(FirearmTraits.Kickback) && !item.HasTrait(FirearmTraits.Scatter5) && !item.HasTrait(FirearmTraits.Scatter10))
+                                {
+                                    return Usability.NotUsable($"{item.Name} doesn't have Kickback or Scatter");
+                                }
+                                else if (!FirearmUtilities.IsItemLoaded(item))
+                                {
+                                    return Usability.NotUsable($"{item.Name} is not loaded");
+                                }
+                                else if (item.HasTrait(FirearmTraits.Misfired))
+                                {
+                                    return Usability.NotUsable($"{item.Name} is jammed from a misfire");
+                                }
+
+                                return Usability.Usable;
+                            }))
+                            .WithActionCost(2)
+                            .WithEffectOnEachTarget(async (CombatAction action, Creature attacker, Creature defender, CheckResult result) =>
+                            {
+                                if (item.WieldedInTwoHands)
+                                {
+                                    HandednessRules.MakeSingleGrip(item);
+                                }
+
+                                CheckResult? grappleResult = null;
+
+                                // HACK: Copied the Create Grapple Action from Possibilities
+                                CombatAction grappleAction = new CombatAction(owner, IllustrationName.Grapple, "Grapple", [Trait.Attack, Trait.Basic, Trait.AttackDoesNotTargetAC, Trait.Restraining],
+                                        $"Make an Athletics check ({S.SkillBonus(owner, Skill.Athletics)}) against the target's Fortitude DC. You must have a hand free." + CommonAbilityEffects.GrappleDescription,
+                                        Target.Self())
+                                    .WithActionCost(0)
+                                    .WithItem(owner.UnarmedStrike)
+                                    .WithActionId(ActionId.Grapple)
+                                    .WithSoundEffect(SfxName.Grapple)
+                                    .WithActiveRollSpecification(new ActiveRollSpecification(TaggedChecks.SkillCheck(Skill.Athletics), TaggedChecks.DefenseDC(Defense.Fortitude)))
+                                    .WithEffectOnEachTarget(async (action, grappler, target, checkResult) =>
+                                    {
+                                        grappleResult = checkResult;
+                                        await Possibilities.Grapple(grappler, defender, checkResult);
+                                    });
+
+                                await owner.Battle.GameLoop.FullCast(grappleAction);
+
+                                if (grappleResult >= CheckResult.Success)
+                                {
+                                    HandednessRules.MakeDoubleGrip(item);
+
+                                    CombatAction blastTackleStrike = owner.CreateStrike(item).WithActionCost(0);
+                                    blastTackleStrike.StrikeModifiers.QEffectForStrike = new QEffect(ExpirationCondition.Ephemeral)
+                                    {
+                                        YourStrikeMayDealPrecisionDamage = (QEffect precisionEffect, CombatAction action, Creature defender) =>
+                                        {
+                                            if (action == blastTackleStrike)
+                                            {
+                                                return DiceFormula.FromText("3d6", "Blast Tackle");
+                                            }
+
+                                            return null;
+                                        }
+                                    };
+
+                                    await owner.MakeStrike(blastTackleStrike, defender);
+                                    HandednessRules.MakeSingleGrip(item);
+                                }
+
+                            });
+
+                        return blastTackleAction;
+                    }
+
+                    return null;
+                };
+            });
+        }
+
+        /// <summary>
+        /// Adds the logic for the Headshot feat
+        /// </summary>
+        /// <param name="headshotFeat">The Headshot true feat object</param>
+        private static void AddHeadshotLogic(TrueFeat headshotFeat)
+        {
+            // Provides the effect that adds the Headshot as a action
+            headshotFeat.WithPermanentQEffect("Strike and if your Crit and they fail a save they just die.", delegate (QEffect self)
+            {
+                self.ProvideStrikeModifier = (Item item) =>
+                {
+                    if (FirearmUtilities.IsItemFirearmOrCrossbow(item))
+                    {
+                        Creature owner = self.Owner;
+
+                        CombatAction headshotAction = owner.CreateStrike(item)
+                            .WithActionCost(2);
+                        headshotAction.Name = "Headshot";
+                        headshotAction.Description = StrikeRules.CreateBasicStrikeDescription3(headshotAction.StrikeModifiers, additionalCriticalSuccessText: "If you've damaged the target within the last minute with the same weapon, the target must succeed at a Fortitude save against your class DC or die; this is a death and incapacitation effect. A creature that survives is temporarily immune for 1 day.");
+                        headshotAction.StrikeModifiers.OnEachTarget = async (Creature attacker, Creature defender, CheckResult result) =>
+                        {
+                            Tuple<Item, Creature> trackingDetails = new Tuple<Item, Creature>(item, defender);
+                            if (result == CheckResult.CriticalSuccess && !defender.HasEffect(GunslingerQEIDs.HeadshotImmunity) && attacker.QEffects.Any(qEffect => qEffect.Id == GunslingerQEIDs.Headshot && (qEffect.Tag is Tuple<Item, Creature> trackingDetails && trackingDetails.Item1 == item && trackingDetails.Item2 == defender))) // && attacker.Level >= defender.Level && !defender.IsImmuneTo(Trait.Death))
+                            {
+                                CombatAction headshotDeathAction = new CombatAction(attacker, IllustrationName.LesserDeath, "Headshot (Death Effect)", [Trait.Death, Trait.Incapacitation], "The target must succeed at a Fortitude save against your class DC or die", headshotAction.Target);
+                                if (await CommonSpellEffects.RollSavingThrowAsync(defender, headshotDeathAction, Defense.Fortitude, attacker.ClassDC()) <= CheckResult.Failure)
+                                {
+                                    defender.Die();
+                                }
+                                else
+                                {
+                                    defender.AddQEffect(new QEffect("Headshot Immunity", $"{defender.Name} is immune to {attacker.Name}'s Headshots", IllustrationName.LesserDeath)
+                                    {
+                                        Id = GunslingerQEIDs.HeadshotImmunity
+                                    });
+                                }
+                            }
+                        };
+
+                        ((CreatureTarget)headshotAction.Target).WithAdditionalConditionOnTargetCreature((Creature attacker, Creature defender) =>
+                        {
+                            if (!FirearmUtilities.IsItemLoaded(item))
+                            {
+                                return Usability.NotUsable("Needs to be reloaded.");
+                            }
+                            else if (item.HasTrait(FirearmTraits.Misfired))
+                            {
+                                return Usability.NotUsable($"{item.Name} is jammed by a misfire");
+                            }
+
+                            return Usability.Usable;
+                        });
+
+                        return headshotAction;
+                    }
+
+                    return null;
+                };
+                self.AfterYouDealDamage = async (Creature attacker, CombatAction action, Creature defender) =>
+                {
+                    if (action.Item != null)
+                    {
+                        foreach (QEffect qEffect in attacker.QEffects.Where(qEffect => qEffect.Id == GunslingerQEIDs.Headshot && qEffect.Tag is Tuple<Item, Creature> trackingDetails && trackingDetails.Item1 == action.Item && trackingDetails.Item2 == defender))
+                        {
+                            qEffect.ExpiresAt = ExpirationCondition.Immediately;
+                        }
+
+                        attacker.AddQEffect(new QEffect(ExpirationCondition.CountsDownAtStartOfSourcesTurn)
+                        {
+                            Name = "Headshot (Tracking)",
+                            Description = $"Damaged {defender.Name} with {action.Item.BaseHumanName}",
+                            Illustration = action.Item.Illustration,
+                            Source = attacker,
+                            Id = GunslingerQEIDs.Headshot,
+                            Tag = new Tuple<Item, Creature>(action.Item, defender),
+                            Value = 10
+                        });
+                    }
+                };
+            });
+        }
+
+        /// <summary>
+        /// Adds the logic for the Disruptive Blur feat
+        /// </summary>
+        /// <param name="disruptiveBlurFeat">The Disruptive Blur true feat object</param>
+        private static void AddDisruptiveBlurLogic(TrueFeat disruptiveBlurFeat)
+        {
+            // Provides the effect that adds the Disruptive Blur as a action
+            disruptiveBlurFeat.WithPermanentQEffect("After you make a Strike with a firearm or crossbow, creatures can't take reactions that would be triggered by your movement for the rest of your turn", delegate (QEffect self)
+            {
+                self.AfterYouTakeAction = async (QEffect disruptiveBlurEffect, CombatAction action) =>
+                {
+                    Creature owner = disruptiveBlurEffect.Owner;
+                    if ((action.HasTrait(Trait.Strike) || action.HasTrait(Trait.Attack)) && action.Item != null && FirearmUtilities.IsItemFirearmOrCrossbow(action.Item))
+                    {
+                        if (!owner.HasEffect(GunslingerQEIDs.DisruptiveBlur))
+                        {
+                            owner.AddQEffect(new QEffect("Disruptive Blur", "Creatures can't take reactions that would be triggered by your movement for the rest of your turn.", IllustrationName.Blur)
+                            {
+                                Id = GunslingerQEIDs.DisruptiveBlur,
+                                ExpiresAt = ExpirationCondition.ExpiresAtEndOfYourTurn,
+                            });
+                            owner.AddQEffect(new QEffect(ExpirationCondition.ExpiresAtEndOfYourTurn) { Id = QEffectId.IgnoreAoOWhenMoving });
+                        }
+                    }
+                };
+                self.ModifyActionPossibility = (QEffect actionPossibility, CombatAction action) =>
+                {
+                    Creature owner = actionPossibility.Owner;
+                    if (owner.HasEffect(GunslingerQEIDs.DisruptiveBlur) && action.HasTrait(Trait.Move))
+                    {
+                        action.Traits.Add(Trait.DoesNotProvoke);
+                    }
+                };
+            });
+        }
+
+        /// <summary>
+        /// Adds the logic for the Two-Weapon Fusillade feat
+        /// </summary>
+        /// <param name="twinShotKnockdownFeat">The Two-Weapon Fusillade true feat object</param>
+        private static void AddTwoWeaponFusilladeLogic(TrueFeat twoWeaponFusilladeFeat)
+        {
+            // Provides the effect that adds the Two-Weapon Fusillade as a action
+            twoWeaponFusilladeFeat.WithPermanentQEffect("Make two Strikes with both your weapons.", delegate (QEffect self)
+            {
+                self.ProvideMainAction = (QEffect twoWeaponFusilladeEffect) =>
+                {
+                    Creature owner = twoWeaponFusilladeEffect.Owner;
+
+                    Illustration illustration = IllustrationName.Action;
+
+                    List<Item> heldWeapons = owner.HeldItems.Where(item => item.WeaponProperties != null).ToList();
+
+                    if (heldWeapons.Count == 1)
+                    {
+                        illustration = heldWeapons[0].Illustration;
+                    }
+                    else if (heldWeapons.Count >= 2)
+                    {
+                        illustration = new SideBySideIllustration(heldWeapons[0].Illustration, heldWeapons[1].Illustration);
+                    }
+
+                    CombatAction twoWeaponFusilladeAction = new CombatAction(owner, illustration, "Two-Weapon Fusillade", [Trait.Flourish], "Make two Strikes with both your weapons.", Target.Self()
+                        .WithAdditionalRestriction((Creature attacker) =>
+                        {
+                            if (heldWeapons.Count != 2)
+                            {
+                                return "Holding two weapons is required";
+                            }
+                            else if (!heldWeapons.Any(item => FirearmUtilities.IsItemFirearmOrCrossbow(item, true)))
+                            {
+                                return "A loaded firearm or crossbow is required.";
+                            }
+                            
+                            return null;
+                        }))
+                        .WithActionCost(1)
+                        .WithEffectOnSelf(async (Creature attacker) =>
+                        {
+                            Item? firstStrikeItem = null;
+                            Item? secondStrikeItem = null;
+                            if (await attacker.AskForConfirmation(illustration, "Which weapon do you want to strike with first?", heldWeapons[0].Name, heldWeapons[1].Name))
+                            {
+                                firstStrikeItem = heldWeapons[0];
+                                secondStrikeItem = heldWeapons[1];
+                            }
+                            else
+                            {
+                                firstStrikeItem = heldWeapons[1];
+                                secondStrikeItem = heldWeapons[0];
+                            }
+
+                            if (firstStrikeItem != null && secondStrikeItem != null)
+                            {
+                                await attacker.Battle.GameLoop.FullCast(attacker.CreateStrike(firstStrikeItem).WithActionCost(0));
+                                await attacker.Battle.GameLoop.FullCast(attacker.CreateStrike(secondStrikeItem).WithActionCost(0));
+                            }
+                        });
+
+                    return new ActionPossibility(twoWeaponFusilladeAction);
+                };
+            });
+        }
+
+        /// <summary>
+        /// Adds the logic for the Showstopper feat
+        /// </summary>
+        /// <param name="showstopperFeat">The Showstopper true feat object</param>
+        private static void AddShowstopperLogic(TrueFeat showstopperFeat)
+        {
+            // Provides the effect that adds the Showstopper as a action
+            showstopperFeat.WithPermanentQEffect(string.Empty, delegate (QEffect self)
+            {
+                self.YouBeginAction = async (QEffect youBeginAction, CombatAction action) =>
+                {
+                    if (action.ActionId == GunslingerActionIDs.PistolTwirl)
+                    {
+                        int d20Roll = R.NextD20();
+                        youBeginAction.Owner.AddQEffect(new QEffect() { Id = GunslingerQEIDs.ShowstopperRoll, Tag = d20Roll });
+                    }
+                };
+
+                self.AfterYouTakeAction = async (QEffect youTookAction, CombatAction action) =>
+                {
+                    if (action.ActionId == GunslingerActionIDs.PistolTwirl)
+                    {
+                        foreach (QEffect qEffect in youTookAction.Owner.QEffects.Where(qEffect => qEffect.Id == GunslingerQEIDs.ShowstopperRoll))
+                        {
+                            qEffect.ExpiresAt = ExpirationCondition.Immediately;
+                        }
+                    }
+                };
+            });
+        }
+
+        /// <summary>
+        /// Adds the logic for the Dance of Thunder feat
+        /// </summary>
+        /// <param name="danceOfThunderFeat">TheDance of Thunder true feat object</param>
+        private static void AddDanceOfThunderLogic(TrueFeat danceOfThunderFeat)
+        {
+            // Provides the effect that adds the Dance of Thunder as a action
+            danceOfThunderFeat.WithPermanentQEffect("Make two Strikes with two weapons and potentially knock the target prone.", delegate (QEffect self)
+            {
+                self.ProvideMainAction = (QEffect danceOfThunderEffect) =>
+                {
+                    Creature owner = danceOfThunderEffect.Owner;
+
+                    CombatAction danceOfThunderAction = new CombatAction(owner, IllustrationName.ThreeActions, "Dance of Thunder", [Trait.Concentrate], danceOfThunderFeat.RulesText, Target.Self()
+                        .WithAdditionalRestriction((Creature attacker) =>
+                        {
+                            if (attacker.HasEffect(QEffectId.Fatigued))
+                            {
+                                return "Can't use Dance of Thunder while Fatigued";
+                            }
+                            else if (!attacker.HeldItems.Any(item => FirearmUtilities.IsItemFirearmOrCrossbow(item, true) && !item.HasTrait(FirearmTraits.Misfired)))
+                            {
+                                return "Must be wielding a loaded firearm or crossbow";
+                            }
+
+                            return null;
+                        }))
+                        .WithActionCost(3)
+                        .WithEffectOnEachTarget(async (CombatAction action, Creature attacker, Creature defender, CheckResult result) =>
+                        {
+                            bool checkRemainingDanceOfThunderActionsThisPass((bool hasStep, bool hasStrike, bool hasReload) danceOfThunderTracking, bool checkForAll = true)
+                            {
+                                if (checkForAll)
+                                {
+                                    return danceOfThunderTracking.hasStep && danceOfThunderTracking.hasStrike && danceOfThunderTracking.hasReload;
+                                }
+                                else
+                                {
+                                    return danceOfThunderTracking.hasStep || danceOfThunderTracking.hasStrike || danceOfThunderTracking.hasReload;
+                                }
+                            }
+
+                            (bool hasStep, bool hasStrike, bool hasReload) danceOfThunderTracking = (true, true, true);
+                            bool wasASuccessfulStrike = false;
+                            int numberOfDances = 0;
+                            do
+                            {
+                                numberOfDances++;
+                                wasASuccessfulStrike = false;
+                                danceOfThunderTracking = (true, true, true);
+                                while (checkRemainingDanceOfThunderActionsThisPass(danceOfThunderTracking, false))
+                                {
+                                    await attacker.Battle.GameLoop.StateCheck();
+                                    List<Option> possibilities = new List<Option>();
+
+                                    Option? stepOption = null;
+                                    Option? reloadOption = null;
+
+                                    if (danceOfThunderTracking.hasStrike)
+                                    {
+                                        foreach (Item item in attacker.HeldItems.Where(item => FirearmUtilities.IsItemLoaded(item) && !item.HasTrait(FirearmTraits.Misfired)))
+                                        {
+                                            CombatAction strike = attacker.CreateStrike(item).WithActionCost(0);
+                                            strike.StrikeModifiers.OnEachTarget = async (Creature attacker, Creature defender, CheckResult result) =>
+                                            {
+                                                if (result >= CheckResult.Success)
+                                                {
+                                                    wasASuccessfulStrike = true;
+                                                }
+                                            };
+
+                                            ((CreatureTarget)strike.Target).WithAdditionalConditionOnTargetCreature((Creature attacker, Creature defender) =>
+                                            {
+                                                if (attacker.DistanceTo(defender) <= item.WeaponProperties?.RangeIncrement)
+                                                {
+                                                    return Usability.Usable;
+                                                }
+
+                                                return Usability.NotUsableOnThisCreature("Not within first range increment");
+                                            });
+
+                                            GameLoop.AddDirectUsageOnCreatureOptions(strike, possibilities, true);
+                                        }
+                                    }
+
+                                    if (danceOfThunderTracking.hasStep)
+                                    {
+                                        stepOption = Option.ChooseCreature("Step", attacker, async () => await attacker.StepAsync("Where to Step?", allowCancel: true, allowPass: true));
+                                        possibilities.Add(stepOption);
+                                    }
+
+                                    if (danceOfThunderTracking.hasReload)
+                                    {
+                                        List<Item> weaponsThatCanBeReloaded = owner.HeldItems.Where(item => item.WeaponProperties != null && !FirearmUtilities.IsItemLoaded(item)).ToList();
+
+                                        reloadOption = Option.ChooseCreature(weaponsThatCanBeReloaded.Count > 0 ? "Reload" : "Reload (No Item to Reload)", attacker, async () =>
+                                        {
+                                            if (weaponsThatCanBeReloaded.Count > 0)
+                                            {
+                                                Item itemToReload = weaponsThatCanBeReloaded[0];
+                                                if (weaponsThatCanBeReloaded.Count == 2)
+                                                {
+                                                    if (!await attacker.AskForConfirmation(itemToReload.Illustration, "Which weapon should be reloaded?", weaponsThatCanBeReloaded[0].Name, weaponsThatCanBeReloaded[1].Name))
+                                                    {
+                                                        itemToReload = weaponsThatCanBeReloaded[1];
+                                                    }
+                                                }
+
+                                                await FirearmUtilities.AwaitReloadItem(attacker, itemToReload);
+                                            }
+                                        });
+                                        possibilities.Add(reloadOption);
+                                    }
+
+                                    if (possibilities.Count > 0)
+                                    {
+                                        possibilities.Add(new CancelOption(true));
+                                        Option chosenOption;
+                                        string stepText = danceOfThunderTracking.hasStep ? "Step available (Click yourself to use), " : "Step used this dance, ";
+                                        string reloadText = danceOfThunderTracking.hasReload ? "Reload available (Click yourself to use), " : "Reload used this dance, ";
+                                        string strikeText = danceOfThunderTracking.hasStrike ? "Strike available (Click a target to use)\n" : $"Strike used this dance and was a {(wasASuccessfulStrike ? "success" : "failure")}\n";
+
+                                        string cancelText = "Right-click to ";
+                                        if (danceOfThunderTracking.hasStrike)
+                                        {
+                                            if (wasASuccessfulStrike && numberOfDances < 3)
+                                            {
+                                                cancelText += "advance to the next dance, and refresh your Step, Strike and Reload action.";
+                                            }
+                                            else
+                                            {
+                                                cancelText += "stop dance.";
+                                            }
+                                        }
+                                        else
+                                        {
+                                            if (numberOfDances == 1 && checkRemainingDanceOfThunderActionsThisPass(danceOfThunderTracking))
+                                            {
+                                                cancelText += "cancel dance and refund actions used.";
+                                            }
+                                            else
+                                            {
+                                                cancelText += "stop dance.";
+                                            }
+                                        }
+
+                                        string closingDanceText = $"{numberOfDances}/3 dances are used, {cancelText}";
+
+                                        string overheadText = $"Dance of Thunder\n{stepText}{reloadText}{strikeText}{closingDanceText}";
+                                        RequestResult choiceResult = await attacker.Battle.SendRequest(new AdvancedRequest(attacker, "Dance of Thunder", possibilities)
+                                        {
+                                            TopBarText = overheadText,
+                                            TopBarIcon = IllustrationName.ThreeActions
+                                        });
+                                        chosenOption = choiceResult.ChosenOption;
+
+                                        if (chosenOption is CancelOption)
+                                        {
+                                            if (numberOfDances == 1 && checkRemainingDanceOfThunderActionsThisPass(danceOfThunderTracking))
+                                            {
+                                                action.RevertRequested = true;
+                                                return;
+                                            }
+                                            else
+                                            {
+                                                danceOfThunderTracking.hasStep = false;
+                                                danceOfThunderTracking.hasReload = false;
+                                                danceOfThunderTracking.hasStrike = false;
+                                            }
+                                        }
+                                        else if (chosenOption == stepOption)
+                                        {
+                                            danceOfThunderTracking.hasStep = false;
+                                        }
+                                        else if (chosenOption == reloadOption)
+                                        {
+                                            danceOfThunderTracking.hasReload = false;
+                                        }
+                                        else
+                                        {
+                                            danceOfThunderTracking.hasStrike = false;
+                                        }
+
+                                        if (chosenOption is not CancelOption)
+                                        {
+                                            await chosenOption.Action();
+                                        }
+                                    }
+                                }
+
+
+                            } while (wasASuccessfulStrike && numberOfDances < 3);
+
+                            QEffect fatiguedEffect = QEffect.Fatigued();
+                            attacker.AddQEffect(new QEffect(ExpirationCondition.CountsDownAtStartOfSourcesTurn)
+                            {
+                                Value = 10,
+                                Source = attacker,
+                                WhenExpires = (QEffect qEffect) =>
+                                {
+                                    fatiguedEffect.ExpiresAt = ExpirationCondition.Immediately;
+                                }
+                            });
+                            attacker.AddQEffect(fatiguedEffect);
+                            
+                        });
+
+                    return new ActionPossibility(danceOfThunderAction);
                 };
             });
         }
@@ -2694,6 +3859,95 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger
             }
 
             return null;
+        }
+
+        private static CombatAction CreateActionForDoubleShooting(Creature owner, string actionName, Trait[] traits, string description, int actionCost, int map = -1, Target? target = null, bool twinShotKnockdown = false)
+        {
+            // Sets up the action effect by grabbing both items, and determining the minimum max range between them
+            Illustration illustration = actionCost switch { 0 => IllustrationName.FreeAction, 1 => IllustrationName.Action, 2 => IllustrationName.TwoActions, 3 => IllustrationName.ThreeActions, _ => IllustrationName.Action };
+            int maxRange = -1;
+
+            List<Item> heldFirearmsOrCrossbows = owner.HeldItems.Where(item => FirearmUtilities.IsItemFirearmOrCrossbow(item)).ToList();
+            Item? firstHeldItem = null;
+            Item? secondHeldItem = null;
+
+            if (heldFirearmsOrCrossbows.Count >= 1)
+            {
+                if (heldFirearmsOrCrossbows.Count == 1)
+                {
+                    firstHeldItem = heldFirearmsOrCrossbows[0];
+                    illustration = firstHeldItem.Illustration;
+                    maxRange = firstHeldItem?.WeaponProperties?.MaximumRange ?? -1;
+                }
+                else
+                {
+                    firstHeldItem = heldFirearmsOrCrossbows[0];
+                    secondHeldItem = heldFirearmsOrCrossbows[1];
+                    illustration = new SideBySideIllustration(firstHeldItem.Illustration, secondHeldItem.Illustration);
+                    maxRange = Math.Min(firstHeldItem?.WeaponProperties?.MaximumRange ?? -1, secondHeldItem?.WeaponProperties?.MaximumRange ?? -1);
+                }
+            }
+
+            if (target == null)
+            {
+                target = Target.Ranged(maxRange);
+            }
+
+            // Returns the action which will make two strikes, one with each weapon
+            CombatAction doubleShootingAction = new CombatAction(owner, illustration, actionName, traits, description, target).WithActionCost(actionCost).WithEffectOnChosenTargets(async delegate (Creature attacker, ChosenTargets targets)
+            {
+                Creature? target = targets.ChosenCreature;
+                if (target != null && firstHeldItem != null && secondHeldItem != null)
+                {
+                    CheckResult firstStrikeResult = await owner.MakeStrike(target, firstHeldItem, map);
+                    CheckResult secondStrikeResult = await owner.MakeStrike(target, secondHeldItem, map);
+
+                    if (twinShotKnockdown && firstStrikeResult >= CheckResult.Success && secondStrikeResult >= CheckResult.Success)
+                    {
+                        target.AddQEffect(QEffect.Prone());
+                    }
+                }
+            });
+
+            // Checks if the item needs to be reloaded
+            ((CreatureTarget)doubleShootingAction.Target).WithAdditionalConditionOnTargetCreature((Creature attacker, Creature defender) =>
+            {
+                if (owner.HeldItems.Count(item => FirearmUtilities.IsItemFirearmOrCrossbow(item) && FirearmUtilities.IsItemLoaded(item) && !item.HasTrait(FirearmTraits.Misfired) && item.WeaponProperties != null) != 2)
+                {
+                    return Usability.NotUsable("Not weilding two valid weapons.");
+                }
+
+                return Usability.Usable;
+            });
+
+            return doubleShootingAction;
+        }
+
+        private static List<Item> GetAllHeldBombs(Creature owner)
+        {
+            return owner.HeldItems.Concat(owner.CarriedItems).Where(item => item.HasTrait(Trait.Alchemical) && item.HasTrait(Trait.Bomb)).ToList();
+        }
+
+        /// <summary>
+        /// Gets the list of unique bombs from the owner
+        /// </summary>
+        /// <param name="owner">The owner of the bombs</param>
+        private static List<Item> GetAllUniqueBombs(Creature owner)
+        {
+            // Collects the unique bombs carried or held
+            List<Item> heldBombs = GetAllHeldBombs(owner);
+            HashSet<string> uniqueBombNames = new HashSet<string>(heldBombs.Select(bomb => bomb.Name).ToList());
+            List<Item> uniqueBombsHeld = new List<Item>();
+            foreach (string bombName in uniqueBombNames)
+            {
+                Item? matchingBomb = heldBombs.FirstOrDefault(bomb => bomb.Name == bombName);
+                if (matchingBomb != null)
+                {
+                    uniqueBombsHeld.Add(matchingBomb);
+                }
+            }
+
+            return uniqueBombsHeld;
         }
     }
 }

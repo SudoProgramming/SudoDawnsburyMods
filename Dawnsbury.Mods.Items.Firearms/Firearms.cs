@@ -1,4 +1,12 @@
-﻿using Dawnsbury.Core;
+﻿using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+using Dawnsbury.Core;
+using Dawnsbury.Core.Animations.Movement;
+using Dawnsbury.Core.CharacterBuilder.FeatsDb.Common;
 using Dawnsbury.Core.CombatActions;
 using Dawnsbury.Core.Creatures;
 using Dawnsbury.Core.Intelligence;
@@ -12,17 +20,12 @@ using Dawnsbury.Core.Mechanics.Treasure;
 using Dawnsbury.Core.Possibilities;
 using Dawnsbury.Core.Roller;
 using Dawnsbury.Core.Tiles;
+using Dawnsbury.Display;
 using Dawnsbury.Display.Illustrations;
 using Dawnsbury.Modding;
 using Dawnsbury.Mods.Items.Firearms.RegisteredComponents;
-using System;
-using System.Collections.Generic;
-using System.Linq;
 using Dawnsbury.Mods.Items.Firearms.Utilities;
-using Dawnsbury.Core.CharacterBuilder.FeatsDb.Common;
-using System.Threading.Tasks;
-using System.Text.RegularExpressions;
-using System.Runtime.CompilerServices;
+using Microsoft.Xna.Framework.Graphics;
 
 namespace Dawnsbury.Mods.Items.Firearms
 {
@@ -297,6 +300,28 @@ namespace Dawnsbury.Mods.Items.Firearms
                         return null;
                     }));
             });
+
+            // Other Items
+            //  - Silencer
+            ModManager.RegisterNewItemIntoTheShop("Silencer", itemName =>
+            {
+                Item silencer = new Item(itemName, FirearmModdedIllustrations.Silencer, "Silencers", 0, 2, FirearmTraits.Silencer);
+                return silencer
+                    .WithRuneProperties(CreateSilencerRuneProperties()
+                    .WithCanBeAppliedTo((Item rune, Item weapon) =>
+                    {
+                        if (!weapon.HasTrait(Trait.Firearm))
+                        {
+                            return "Must be attached to a Firearm";
+                        }
+                        else if (weapon.HasTrait(FirearmTraits.Scatter5) || weapon.HasTrait(FirearmTraits.Scatter10))
+                        {
+                            return "Can't be attacked to a weapon with Scatter";
+                        }
+
+                        return null;
+                    }));
+            });
         }
 
         /// <summary>
@@ -381,6 +406,11 @@ namespace Dawnsbury.Mods.Items.Firearms
                                 AddMisfireLogic(self, item);
                             }
 
+                            if (item.HasTrait(FirearmTraits.Silencer))
+                            {
+                                AddSilencerLogic(self, item);
+                            }
+
                             if (item.HasTrait(FirearmTraits.AttachedWeapon))
                             {
                                 AddAttachedWeaponLogic(self, item);
@@ -406,6 +436,26 @@ namespace Dawnsbury.Mods.Items.Firearms
                     }
                 });
             });
+        }
+
+        public static QEffect CreateParryQEffect(Item item, int bonusAmmount = 1)
+        {
+            return new QEffect("Parry", $"While wielding this weapon, if your proficiency with it is trained or better, you can spend a single action to position your weapon defensively, gaining a +{bonusAmmount} circumstance bonus to AC until the start of your next turn.")
+            {
+                Id = FirearmQEIDs.Parry,
+                Tag = item,
+                Illustration = item.Illustration,
+                ExpiresAt = ExpirationCondition.ExpiresAtStartOfYourTurn,
+                BonusToDefenses = (QEffect bonusToAC, CombatAction? action, Defense defense) =>
+                {
+                    if (defense == Defense.AC)
+                    {
+                        return new Bonus(bonusAmmount, BonusType.Circumstance, "Parry", true);
+                    }
+
+                    return null;
+                }
+            };
         }
 
         /// <summary>
@@ -830,21 +880,7 @@ namespace Dawnsbury.Mods.Items.Firearms
                                 ShortDescription = "This weapon can be used defensively to block attacks.",
                             }.WithActionCost(1).WithEffectOnSelf((Action<Creature>) (parryTarget =>
                             {
-                                parryTarget.AddQEffect(new QEffect("Parry", "While wielding this weapon, if your proficiency with it is trained or better, you can spend a single action to position your weapon defensively, gaining a +1 circumstance bonus to AC until the start of your next turn.")
-                                {
-                                    Id = FirearmQEIDs.Parry,
-                                    Tag = item,
-                                    ExpiresAt = ExpirationCondition.ExpiresAtStartOfYourTurn,
-                                    BonusToDefenses = (QEffect bonusToAC, CombatAction? action, Defense defense) =>
-                                    {
-                                        if (defense == Defense.AC)
-                                        {
-                                            return new Bonus(1, BonusType.Circumstance, "Parry", true);
-                                        }
-
-                                        return null;
-                                    }
-                                });
+                                parryTarget.AddQEffect(CreateParryQEffect(item));
                             })));
                         }
 
@@ -939,6 +975,96 @@ namespace Dawnsbury.Mods.Items.Firearms
                     }
                 }
             });
+        }
+
+        /// <summary>
+        /// Adds the logic for the silencer
+        /// </summary>
+        /// <param name="self">The state check</param>
+        /// <param name="item">The item attached to</param>
+        private static void AddSilencerLogic(QEffect self, Item item)
+        {
+            if (item.HasTrait(FirearmTraits.Silencer))
+            {
+                Creature owner = self.Owner;
+
+                owner.AddQEffect(new QEffect(ExpirationCondition.Ephemeral)
+                {
+                    AfterYouTakeAction = async (QEffect afterAction, CombatAction action) =>
+                    {
+                        if (action.Item != null && action.Item.HasTrait(FirearmTraits.Silencer))
+                        {
+                            action.Owner.AddQEffect(new QEffect($"Broken silencer ({item.Name})", $"{item.Name} has a broken silencer attached. It can be replaced after combat.", FirearmModdedIllustrations.Silencer)
+                            {
+                                Id = FirearmQEIDs.SilencerSpent,
+                                Tag = action.Item
+                            });
+                        }
+                    },
+                    StateCheckWithVisibleChanges = async (QEffect stateCheck) =>
+                    {
+                        Creature owner = stateCheck.Owner;
+
+                        if (owner.QEffects.Any(qEffect => qEffect.Id == FirearmQEIDs.SilencerSpent && qEffect.Tag != null && qEffect.Tag is Item itemTag && itemTag == item))
+                        {
+                            if (!owner.QEffects.Any(qEffect => qEffect.Name == "ORIGINAL PROSAIC NAME" && qEffect.Tag != null && qEffect.Tag is Tuple<Item, string> prosaicDetails && prosaicDetails.Item1 == item))
+                            {
+                                owner.AddQEffect(new QEffect("ORIGINAL PROSAIC NAME", "")
+                                {
+                                    Tag = new Tuple<Item, string>(item, item.ProsaicName)
+                                });
+                                item.ProsaicName = item.ProsaicName.Replace("Silenced ", string.Empty);
+                            }
+                        }
+                        else
+                        {
+                            QEffect? prosaicDetailsEffect = owner.QEffects.FirstOrDefault(qEffect => qEffect.Name == "ORIGINAL PROSAIC NAME");
+                            if (prosaicDetailsEffect != null && prosaicDetailsEffect.Tag != null && prosaicDetailsEffect.Tag is Tuple<Item, string> prosaicDetails && prosaicDetails.Item1 == item)
+                            {
+                                item.ProsaicName = prosaicDetails.Item2;
+                                prosaicDetailsEffect.ExpiresAt = ExpirationCondition.Immediately;
+                            }
+                        }
+
+                        if (!owner.QEffects.Any(qEffect => qEffect.Name == "SAID NO TO SILENCER REATTACH") && !NoPressureMovement.PressureExists(owner.Battle))
+                        {
+                            List<Item> spentSilencerWeapons = owner.QEffects.Where(qEffect => qEffect.Id == FirearmQEIDs.SilencerSpent).Select(qEffect => qEffect.Tag).OfType<Item>().ToList();
+                            string silencerListedWeapons = string.Join(", ", spentSilencerWeapons.Select(item => item.BaseItemName.HumanizeLowerCase2()));
+                            if (spentSilencerWeapons.Count > 0 && await owner.AskForConfirmation(IllustrationName.FreeAction, $"{owner.Name} Attach new silencers to {silencerListedWeapons}?", "Yes") && !owner.QEffects.Any(qEffect => qEffect.Name == "SAID NO TO SILENCER REATTACH"))
+                            {
+                                owner.RemoveAllQEffects(qEffect => qEffect.Id == FirearmQEIDs.SilencerSpent);
+                            }
+                            else if (!owner.QEffects.Any(qEffect => qEffect.Name == "SAID NO TO SILENCER REATTACH"))
+                            {
+                                owner.AddQEffect(new QEffect("SAID NO TO SILENCER REATTACH", "[technical]"));
+                            }
+                        }
+                        else if (owner.QEffects.Any(qEffect => qEffect.Name == "SAID NO TO SILENCER REATTACH") && NoPressureMovement.PressureExists(owner.Battle))
+                        {
+                            owner.RemoveAllQEffects(qEffect => qEffect.Name == "SAID NO TO SILENCER REATTACH");
+                        }
+                    },
+                    ProvideActionIntoPossibilitySection = (QEffect silencerEffect, PossibilitySection possibilitySection) =>
+                    {
+                        if (possibilitySection.PossibilitySectionId == PossibilitySectionId.ContextualActions && !NoPressureMovement.PressureExists(silencerEffect.Owner.Battle))
+                        {
+                            Creature owner = silencerEffect.Owner;
+                            List<Item> spentSilencerWeapons = owner.QEffects.Where(qEffect => qEffect.Id == FirearmQEIDs.SilencerSpent).Select(qEffect => qEffect.Tag).OfType<Item>().ToList();
+                            if (spentSilencerWeapons.Count > 0)
+                            {
+                                return new ActionPossibility(new CombatAction(owner, FirearmModdedIllustrations.Silencer, "Attach silencers", [], "Attach new silencers for " + string.Join(", ", spentSilencerWeapons.Select(item => item.BaseItemName.HumanizeLowerCase2())), Target.Self())
+                                    .WithActionCost(0)
+                                    .WithEffectOnSelf(async (CombatAction action, Creature innerSelf) =>
+                                    {
+                                        owner.RemoveAllQEffects(qEffect => qEffect.Id == FirearmQEIDs.SilencerSpent);
+                                    }));
+                            }
+                        }
+
+                        return null;
+                    }
+                });
+            }
         }
 
         /// <summary>
@@ -1087,6 +1213,19 @@ namespace Dawnsbury.Mods.Items.Firearms
             {
                 return null;
             }
+        }
+
+        /// <summary>
+        /// Creates the run properties for a silencer
+        /// </summary>
+        /// <param name="isSpent">True if spent and false otherwise</param>
+        /// <returns>The rune properties</returns>
+        private static RuneProperties CreateSilencerRuneProperties(bool isSpent = false)
+        {
+            return new RuneProperties(isSpent ? string.Empty : "Silenced", FirearmRuneKind.Silencer, "One of the more prolifically used devices developed in the infamous Alkenstar Gunworks, these small firearm components are capable of muffling most of the weapons' explosive sound when fired.", "{Red}{b}NOTE: THIS IS ONLY USED BY THE SNIPER'S GHOST SHOT FEATURE{/b}{/Red}\n\nAttach this to a non-scatter firearm {Red}(By dragging it onto the item){/Red}.\n\nA box of silencers that you attach to the weapon for the Ghost Shot action. After a firearm is fired with a silencer, it will break and can be replaced for free outside of combat.", item =>
+            {
+                item.Traits.Add(FirearmTraits.Silencer);
+            });
         }
     }
 }

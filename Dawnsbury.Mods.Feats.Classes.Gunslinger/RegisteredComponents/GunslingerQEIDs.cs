@@ -57,5 +57,35 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger.RegisteredComponents
         /// The Finish the Job persistent QEffect ID 
         /// </summary>
         public static readonly QEffectId FinishTheJob = ModManager.RegisterEnumMember<QEffectId>("Finish the Job QEID");
+
+        /// <summary>
+        /// The Grit and Tenacity persistent QEffect ID 
+        /// </summary>
+        public static readonly QEffectId GritAndTenacity = ModManager.RegisterEnumMember<QEffectId>("Grit and Tenacity QEID");
+
+        /// <summary>
+        /// The Headshot persistent QEffect ID 
+        /// </summary>
+        public static readonly QEffectId Headshot = ModManager.RegisterEnumMember<QEffectId>("Headshot QEID");
+
+        /// <summary>
+        /// The Headshot Immunity persistent QEffect ID 
+        /// </summary>
+        public static readonly QEffectId HeadshotImmunity = ModManager.RegisterEnumMember<QEffectId>("Headshot Immunity QEID");
+
+        /// <summary>
+        /// The Disruptive Blur persistent QEffect ID 
+        /// </summary>
+        public static readonly QEffectId DisruptiveBlur = ModManager.RegisterEnumMember<QEffectId>("Disruptive Blur QEID");
+
+        /// <summary>
+        /// The Showstopper Roll persistent QEffect ID 
+        /// </summary>
+        public static readonly QEffectId ShowstopperRoll = ModManager.RegisterEnumMember<QEffectId>("Showstopper Roll QEID");
+
+        /// <summary>
+        /// The Dance of Thunder persistent QEffect ID 
+        /// </summary>
+        public static readonly QEffectId DanceOfThunder = ModManager.RegisterEnumMember<QEffectId>("Dance of Thunder QEID");
     }
 }

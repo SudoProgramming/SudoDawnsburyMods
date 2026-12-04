@@ -210,7 +210,7 @@ namespace Dawnsbury.Mods.Feats.Classes.Thaumaturge
                     .AddFeature(5, "Second Implement", "You choose a second implement and gain the initiate benefit. Swapping an implement with another implement is a free action. All implements with reactions will prompt you to swap to it if it would trigger.")
                     .AddFeature(5, "Thaumaturge Weapon Expertise", "Expert in unarmed, simple and martial weapons")
                     .AddFeature(5, "Gunslinger weapon master", "Your proficiency rank increases to master with simple and martial firearms and crossbows. Your proficiency rank for advanced firearms and crossbows, simple weapons, martial weapons, and unarmed attacks increases to expert. You gain access to the critical specialization effects for firearms and crossbows.")
-                    .AddFeature(7, "Implement Adept")
+                    .AddFeature(7, "Implement Adept", "Choose one of your implements and gain the adept benefit for that implement.")
                     .AddFeature(7, "Master in Will")
                     .AddFeature(7, WellKnownClassFeature.WeaponSpecialization)
                     .AddFeature(7, WellKnownClassFeature.ExpertInClassDC)
@@ -218,6 +218,13 @@ namespace Dawnsbury.Mods.Feats.Classes.Thaumaturge
                     .AddFeature(9, WellKnownClassFeature.MasterInPerception)
                     .AddFeature(9, "Thaumaturgic expertise vulnerability", "You also gain an additional skill increase, which you can apply only to Arcana, Nature, Occultism, or Religion.")
                     .AddFeature(9, "Intensify vulnerability", "You gain the intensify vulnerability benefit of all of your implements, as well as the following action:\n{b}Intensify Vulnerability{/b} {icon:Action}\n{b}Fequency{/b} once per round\n{b}Requirements{/b} You're benefiting from Exploit Vulnerability, you can see the subject, and you haven't used Exploit Vulnerability this round.\n\nYou gain the intensified vulnerability benefit from one of the implements you're holding, which lasts until the beginning of your next turn.")
+                    .AddFeature(11, WellKnownClassFeature.ExpertInUnarmoredDefenseAndLightArmorAndMediumArmor)
+                    .AddFeature(11, "Second adept", "You gain the adept benefit of your second implement.")
+                    .AddFeature(13, "Greater resolve", "Your proficiency rank for Will saves increases to legendary. When you roll a critical failure on a Will save, you get a failure instead. When you roll a failure on a Will save against a damaging effect, you take half damage.")
+                    .AddFeature(13, "Weapon mastery", "Your proficiency ranks for unarmed attacks, simple weapons, and martial weapons increase to master.")
+                    .AddFeature(15, WellKnownClassFeature.GreaterWeaponSpecialization)
+                    .AddFeature(15, "Juggernaut", "Your proficiency rank for Fortitude saves increases to master. When you roll a success on a Fortitude save, you get a critical success instead.")
+                    .AddFeature(15, "Third implement", "It must be a different type of implement than your first and second implements. You gain the initiate benefit and intensify vulnerability benefit of your new implement.") // TODO
                 )
                 .WithOnSheet(delegate (CalculatedCharacterSheetValues sheet)
                 {
@@ -249,6 +256,25 @@ namespace Dawnsbury.Mods.Feats.Classes.Thaumaturge
                         sheet.AddSelectionOption(CreateLimitedSkillFeatOption(values, "ThaumaturgicExpertiseSkill", "Thaumaturgic Expertise Skill", 9, [Skill.Arcana, Skill.Nature, Skill.Occultism, Skill.Religion]).WithIsOptional());
                         sheet.AddFeat(intensifyVulnerabilityFeat, null);
                     });
+                    sheet.AddAtLevel(11, (CalculatedCharacterSheetValues values) =>
+                    {
+                        sheet.AddSelectionOption(new SingleFeatSelectionOption("SecondAdept", "Second Adept", 11, (Feat ft) => ft.HasTrait(ThaumaturgeTraits.AdeptImplement)));
+                    });
+                    sheet.AddAtLevel(13, (CalculatedCharacterSheetValues values) =>
+                    {
+                        sheet.Tags[CommonCharacterFeatures.GREATER_RESOLVE] = true;
+
+                        values.SetProficiency(Trait.Will, Proficiency.Legendary);
+
+                        values.SetProficiency(Trait.Unarmed, Proficiency.Master);
+                        values.SetProficiency(Trait.Simple, Proficiency.Master);
+                        values.SetProficiency(Trait.Martial, Proficiency.Master);
+                    });
+                    sheet.AddAtLevel(15, (CalculatedCharacterSheetValues values) =>
+                    {
+                        sheet.AddSelectionOption(new SingleFeatSelectionOption("ThirdImplement", "Third Implement", 15, (Feat ft) => ft.HasTrait(ThaumaturgeTraits.Implement)));
+                        values.SetProficiency(Trait.Fortitude, Proficiency.Master);
+                    });
                 })
                 .WithOnCreature(creature =>
                 {
@@ -262,6 +288,21 @@ namespace Dawnsbury.Mods.Feats.Classes.Thaumaturge
                         creature.AddQEffect(new QEffect("Resolve", "When you roll a success on a Will save, you get a critical success instead.")
                         {
                             AdjustSavingThrowCheckResult = (_, defense, _, checkResult) => defense == Defense.Will && checkResult == CheckResult.Success ? CheckResult.CriticalSuccess : checkResult
+                        });
+                    }
+                    if (creature.Level >= 15)
+                    {
+                        creature.AddQEffect(new QEffect("Juggernaut", "When you roll a success on a Fortitude save, you get a critical success instead.")
+                        {
+                            AdjustSavingThrowCheckResult = (QEffect savingThrowAdjust, Defense defense, CombatAction action, CheckResult result) =>
+                            {
+                                if (defense == Defense.Fortitude && result == CheckResult.Success)
+                                {
+                                    return CheckResult.CriticalSuccess;
+                                }
+
+                                return result;
+                            }
                         });
                     }
                 });
@@ -2770,14 +2811,25 @@ namespace Dawnsbury.Mods.Feats.Classes.Thaumaturge
             //});
         }
 
-        private static void AddLevelTag(Feat feat, bool isDedication = false)
+        private static void AddLevelTag(Feat feat, bool isDedication = false, bool thirdDedicationOverride = false)
         {
             feat.WithOnSheet(values =>
             {
                 string tagName = "Dedication Implement";
                 if (!isDedication)
                 {
-                    tagName = values.CurrentLevel > 1 ? "Second Implement" : "First Implement";
+                    if (values.CurrentLevel == 1)
+                    {
+                        tagName = "First Implement";
+                    }
+                    else if (values.CurrentLevel < 15)
+                    {
+                        tagName = "Second Implement";
+                    }
+                    else
+                    {
+                        tagName = "Third Implement";
+                    }
                 }
                 values.Tags[tagName] = feat.FeatName;
             });

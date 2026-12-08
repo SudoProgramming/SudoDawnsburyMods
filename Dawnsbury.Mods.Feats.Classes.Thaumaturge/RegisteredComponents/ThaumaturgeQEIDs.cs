@@ -132,5 +132,15 @@ namespace Dawnsbury.Mods.Feats.Classes.Thaumaturge.RegisteredComponents
         /// The Weapon Intensified persistent QEffect ID
         /// </summary>
         public static readonly QEffectId WeaponIntensified = ModManager.RegisterEnumMember<QEffectId>("Weapon Intensified QEID");
+
+        /// <summary>
+        /// The Share Weakness persistent QEffect ID
+        /// </summary>
+        public static readonly QEffectId ShareWeakness = ModManager.RegisterEnumMember<QEffectId>("Share Weakness QEID");
+
+        /// <summary>
+        /// The Intensify Investiture persistent QEffect ID
+        /// </summary>
+        public static readonly QEffectId IntensifyInvestiture = ModManager.RegisterEnumMember<QEffectId>("Intensify Investiture QEID");
     }
 }

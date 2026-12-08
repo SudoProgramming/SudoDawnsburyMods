@@ -577,7 +577,7 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger
             Feat eagleEye = new TrueFeat(GunslingerFeatNames.EagleEye, 12, "Your practice with crossbows and firearms has sharpened your attention to detail.", "{b}Prerequisites{/b} expert in Perception\n\nYou become a master in Perception.", [])
                 .WithAvailableAsArchetypeFeat(GunslingerTraits.Gunslinger);
 
-            eagleEye.WithPrerequisite((CalculatedCharacterSheetValues values) => values.GetProficiency(Trait.Perception) >= Proficiency.Expert, "master in Deception");
+            eagleEye.WithPrerequisite((CalculatedCharacterSheetValues values) => values.GetProficiency(Trait.Perception) == Proficiency.Expert, "expert in Deception");
             eagleEye.WithOnSheet((CalculatedCharacterSheetValues sheet) =>
             {
                 sheet.SetProficiency(Trait.Perception, Proficiency.Master);

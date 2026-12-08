@@ -26,6 +26,9 @@ namespace Dawnsbury.Mods.Variant.AncestryParagon
                 sheet.Calculated.AddSelectionOption(new SingleFeatSelectionOption("Ancestry Paragon Level 1", "Ancestry Paragon Level 1", 1, feat => feat.HasTrait(Trait.Ancestry)).WithIsOptional());
                 sheet.Calculated.AddSelectionOption(new SingleFeatSelectionOption("Ancestry Paragon Level 3", "Ancestry Paragon Level 3", 3, feat => feat.HasTrait(Trait.Ancestry)).WithIsOptional());
                 sheet.Calculated.AddSelectionOption(new SingleFeatSelectionOption("Ancestry Paragon Level 7", "Ancestry Paragon Level 7", 7, feat => feat.HasTrait(Trait.Ancestry)).WithIsOptional());
+                sheet.Calculated.AddSelectionOption(new SingleFeatSelectionOption("Ancestry Paragon Level 11", "Ancestry Paragon Level 11", 11, feat => feat.HasTrait(Trait.Ancestry)).WithIsOptional());
+                sheet.Calculated.AddSelectionOption(new SingleFeatSelectionOption("Ancestry Paragon Level 15", "Ancestry Paragon Level 15", 15, feat => feat.HasTrait(Trait.Ancestry)).WithIsOptional());
+                sheet.Calculated.AddSelectionOption(new SingleFeatSelectionOption("Ancestry Paragon Level 19", "Ancestry Paragon Level 19", 19, feat => feat.HasTrait(Trait.Ancestry)).WithIsOptional());
             });
         }
     }

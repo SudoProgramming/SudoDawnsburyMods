@@ -1,4 +1,11 @@
-﻿using Dawnsbury.Auxiliary;
+﻿using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
+using System.Xml.Schema;
+using Dawnsbury.Auxiliary;
 using Dawnsbury.Core;
 using Dawnsbury.Core.Animations.Movement;
 using Dawnsbury.Core.CharacterBuilder;
@@ -22,13 +29,7 @@ using Dawnsbury.Core.Tiles;
 using Dawnsbury.Modding;
 using Dawnsbury.Mods.Feats.Ancestries.Catfolk.RegisteredComponents;
 using Dawnsbury.Mods.Feats.Ancestries.Ratfolk.RegisteredComponents;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Reflection;
-using System.Runtime.CompilerServices;
-using System.Threading.Tasks;
-using System.Xml.Schema;
+using Microsoft.Xna.Framework;
 using static Dawnsbury.Core.CharacterBuilder.FeatsDb.TrueFeatDb.BarbarianFeatsDb.AnimalInstinctFeat;
 using static Dawnsbury.Delegates;
 
@@ -167,6 +168,19 @@ namespace Dawnsbury.Mods.Feats.Ancestries.Catfolk
             senseForTroubleFeat.WithPrerequisite(CatfolkFeatNames.CatsLuck, "Requires Cat's Luck");
             AddSenseForTroubleLogic(senseForTroubleFeat);
             yield return senseForTroubleFeat;
+
+            // Level 13 Ancestry Feats
+            // Creates and adds the logic for the Black Cat Curse Feat
+            TrueFeat blackCatCurseFeat = new TrueFeat(CatfolkFeatNames.BlackCatCurse, 13, "You hiss a spiteful curse.", "{b}Frequency{/b} once per day\n{b}Trigger{/b} An enemy within 30 feet you can see would succeed at a save.\n\nThe target rerolls the triggering saving throw and use the worse result.", [Trait.Divination, Trait.Misfortune, Trait.Occult, CatfolkTraits.Catfolk]);
+            blackCatCurseFeat.WithActionCost(Constants.ACTION_COST_REACTION);
+            AddBlackCatCurseLogic(blackCatCurseFeat);
+            yield return blackCatCurseFeat;
+
+            // Creates and adds the logic for the Caterwaul Feat
+            TrueFeat caterwaulFeat = new TrueFeat(CatfolkFeatNames.Caterwaul, 13, "You give a daring yowl, calling your companion back from the brink of unconsciousness.", "{b}Frequency{/b} once per day\n{b}Trigger{/b} An ally within 30 feet would be reduced to 0 HP but not immediately killed.\n\nYour ally isn't knocked out and remains at 1 Hit Point. Their wounded condition still increases by 1 as though they had been dying and recovered.", [Trait.Auditory, Trait.Concentrate, Trait.Emotion, Trait.Mental, CatfolkTraits.Catfolk]);
+            caterwaulFeat.WithActionCost(Constants.ACTION_COST_REACTION);
+            AddCaterwaulFeatLogic(caterwaulFeat);
+            yield return caterwaulFeat;
         }
 
         /// <summary>
@@ -660,7 +674,73 @@ namespace Dawnsbury.Mods.Feats.Ancestries.Catfolk
                     Creature owner = startOfCombat.Owner;
                     if (!owner.PersistentUsedUpResources.UsedUpActions.Contains("Cat's Luck") && await owner.Battle.AskForConfirmation(owner, IllustrationName.BitOfLuck, $"You rolled a total of {owner.Initiative}, would you like to reroll with Cat's Luck?", "Reroll Initiative"))
                     {
+                        owner.PersistentUsedUpResources.UsedUpActions.Add("Cat's Luck");
                         owner.EnterInitiativeOrderNow();
+                    }
+                };
+            });
+        }
+
+        /// <summary>
+        /// Adds the Black Cat Curse Logic
+        /// </summary>
+        /// <param name="blackCatCurseFeat">The Black Cat Curse feat</param> 
+        public static void AddBlackCatCurseLogic(TrueFeat blackCatCurseFeat)
+        {
+            blackCatCurseFeat.WithPermanentQEffect("You make an enemy reroll a save they succeeded.", delegate (QEffect self)
+            {
+                self.StateCheckWithVisibleChanges = async (QEffect stateCheck) =>
+                {
+                    Creature owner = stateCheck.Owner;
+                    foreach (Creature other in owner.Battle.AllCreatures.Where(creature => owner.EnemyOf(creature)))
+                    {
+                        other.AddQEffect(new QEffect(ExpirationCondition.Ephemeral)
+                        {
+                            RerollSavingThrow = async (QEffect saveReroll, CheckBreakdownResult result, CombatAction action) =>
+                            {
+                                if (result.CheckResult >= CheckResult.Success && other.DistanceTo(owner) <=6 && owner.HasLineOfEffectTo(other) < CoverKind.Blocked && !owner.PersistentUsedUpResources.UsedUpActions.Contains("Black Cat Curse") && owner.Actions.CanTakeReaction() && await owner.AskToUseReaction($"{other.Name} is about to succeed a saving throw against {action.Name}. Would you like to use Black Cat Curse to make them reroll and keep the worse result?"))
+                                {
+                                    owner.PersistentUsedUpResources.UsedUpActions.Add("Black Cat Curse");
+                                    return RerollDirection.RerollAndKeepWorst;
+                                }
+
+                                return RerollDirection.DoNothing;
+                            }
+                        });
+                    }
+                };
+            });
+        }
+
+        /// <summary>
+        /// Adds the Caterwaul Logic
+        /// </summary>
+        /// <param name="caterwaulFeat">The Caterwaul feat</param>
+        public static void AddCaterwaulFeatLogic(TrueFeat caterwaulFeat)
+        {
+            caterwaulFeat.WithPermanentQEffect("An ally that would be reduced to 0 HP is instead kept at 1.", delegate (QEffect self)
+            {
+                self.StateCheckWithVisibleChanges = async (QEffect stateCheck) =>
+                {
+                    Creature owner = stateCheck.Owner;
+                    foreach (Creature ally in owner.Battle.AllCreatures.Where(creature => owner.FriendOfAndNotSelf(creature)))
+                    {
+                        ally.AddQEffect(new QEffect(ExpirationCondition.Ephemeral)
+                        {
+                            YouAreDealtLethalDamage = async (QEffect youAreDealtLethalDamage, Creature attacker, DamageStuff damageStuff, Creature defender) =>
+                            {
+                                int woundedValue = (defender.QEffects.FirstOrDefault(qf => qf.Id == QEffectId.Wounded)?.Value) ?? 0;
+                                if (damageStuff.Amount >= defender.HP && defender.DistanceTo(owner) <= 6 && owner.HasLineOfEffectTo(defender) < CoverKind.Blocked && !owner.PersistentUsedUpResources.UsedUpActions.Contains("Caterwaul") && owner.Actions.CanTakeReaction() && await owner.AskToUseReaction($"{defender.Name} is about to be reduced to 0 HP. Do you want to use Caterwaul to instead keep them at 1 HP and become wounded {woundedValue + 1}?"))
+                                {
+                                    owner.PersistentUsedUpResources.UsedUpActions.Add("Caterwaul");
+                                    int permissibleDamage = defender.HP - 1;
+                                    defender.IncreaseWounded();
+                                    return new SetToTargetNumberModification(permissibleDamage, "Caterwaul");
+                                }
+
+                                return null;
+                            },
+                        });
                     }
                 };
             });

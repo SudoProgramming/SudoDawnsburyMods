@@ -112,5 +112,15 @@ namespace Dawnsbury.Mods.Feats.Ancestries.Catfolk.RegisteredComponents
         /// The Sense For Trouble ancestry feat name
         /// </summary>
         public static readonly FeatName SenseForTrouble = ModManager.RegisterFeatName("SenseForTrouble", "Sense For Trouble");
+
+        /// <summary>
+        /// The Black Cat Curse ancestry feat name
+        /// </summary>
+        public static readonly FeatName BlackCatCurse = ModManager.RegisterFeatName("BlackCatCurse", "Black Cat Curse");
+
+        /// <summary>
+        /// The Caterwaul ancestry feat nameBlackCatCurse
+        /// </summary>
+        public static readonly FeatName Caterwaul = ModManager.RegisterFeatName("Caterwaul", "Caterwaul");
     }
 }

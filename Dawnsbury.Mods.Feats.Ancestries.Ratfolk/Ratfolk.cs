@@ -144,12 +144,20 @@ namespace Dawnsbury.Mods.Feats.Ancestries.Ratfolk
             yield return bigMouthFeat;
 
             // Creates and adds the logic for the Uncanny Cheeks Ratfolk Feat
-            TrueFeat uncannyCheeksFeat = new TrueFeat(RatfolkFeatNames.UncannyCheeks, 9, "You store so many consumables in your cheeks you sometimes forget what is in their.", "Once per day, you can 'create' a consumable that has a value less than 10gp in an open hand. You can do this as a free action if you have the 'Cheek Pouches' feat.", [RatfolkTraits.Ratfolk])
+            TrueFeat uncannyCheeksFeat = new TrueFeat(RatfolkFeatNames.UncannyCheeks, 9, "You store so many consumables in your cheeks you sometimes forget what is in their.", "Once per day, you can 'create' a consumable that has a value less than or equal to 10gp in an open hand. You can do this as a free action if you have the 'Cheek Pouches' feat.", [RatfolkTraits.Ratfolk])
                 .WithActionCost(1);
             AddUncannyCheeksLogic(uncannyCheeksFeat);
             yield return uncannyCheeksFeat;
 
+            // Creates and adds the logic for the Skittering Sneak Ratfolk Feat
+            TrueFeat skitteringSneakFeat = new TrueFeat(RatfolkFeatNames.SkitteringSneak, 13, "You squish, slink, and skitter from cover to cover with great speed and stealth.", "You can move up to your full Speed when you Sneak.", [RatfolkTraits.Ratfolk]);
+            AddSkitteringSneakLogic(skitteringSneakFeat);
+            yield return skitteringSneakFeat;
 
+            // Creates and adds the logic for the Uncanny Cheeks Ratfolk Feat
+            TrueFeat improvedUncannyCheeksFeat = new TrueFeat(RatfolkFeatNames.ImprovedUncannyCheeks, 13, "Your talents of storage are almost unparalleled.", "When you use Uncanny Cheeks you can instead pick an item that has a value less than or equal to 20gp.", [RatfolkTraits.Ratfolk]);
+            improvedUncannyCheeksFeat.WithPrerequisiteFeatName(RatfolkFeatNames.UncannyCheeks);
+            yield return improvedUncannyCheeksFeat;
         }
 
         /// <summary>
@@ -581,8 +589,13 @@ namespace Dawnsbury.Mods.Feats.Ancestries.Ratfolk
         /// <param name="uncannyCheeksFeat">The Uncanny Cheeks feat</param>
         public static void AddUncannyCheeksLogic(TrueFeat uncannyCheeksFeat)
         {
-            uncannyCheeksFeat.WithPermanentQEffect("Once per day, create a consumable less than 10gp.", delegate (QEffect self)
+            uncannyCheeksFeat.WithPermanentQEffect("Once per day, create a consumable less than or equal to 10gp.", delegate (QEffect self)
             {
+                if (self.Owner.HasFeat(RatfolkFeatNames.ImprovedUncannyCheeks) && self.Description != null)
+                {
+                    self.Description = self.Description.Replace("10gp", "20gp");
+                }
+
                 self.ProvideActionIntoPossibilitySection = (QEffect actionIntoSection, PossibilitySection section) =>
                 {
                     if (section.PossibilitySectionId == PossibilitySectionId.ItemActions)
@@ -617,12 +630,13 @@ namespace Dawnsbury.Mods.Feats.Ancestries.Ratfolk
                         }
 
                         List<CombatAction> uncannyCheeksCreateItemAction = new List<CombatAction>();
-                        foreach (Item consumable in Items.ShopItems.Where(item => item.HasTrait(Trait.Consumable) && item.Price <= 10))
+                        int priceAllowed = owner.HasFeat(RatfolkFeatNames.ImprovedUncannyCheeks) ? 20 : 10;
+                        foreach (Item consumable in Items.ShopItems.Where(item => item.HasTrait(Trait.Consumable) && item.Price <= priceAllowed))
                         {
                             uncannyCheeksCreateItemAction.Add(CreateUncannyCheeksActionForItem(owner, consumable));
                         }
-
-                        CombatAction uncannyCheeksAction = new CombatAction(owner, IllustrationName.MinorHealingPotion, "Uncanny Cheeks", [], "Create a consumable that is worth 10gp or less in an open hand.", Target.Self()
+                        
+                        CombatAction uncannyCheeksAction = new CombatAction(owner, IllustrationName.MinorHealingPotion, "Uncanny Cheeks", [], $"Create a consumable that is worth {priceAllowed}gp or less in an open hand.", Target.Self()
                             .WithAdditionalRestriction((Creature user) =>
                             {
                                 if (!user.HasFreeHand)
@@ -642,7 +656,7 @@ namespace Dawnsbury.Mods.Feats.Ancestries.Ratfolk
                                     "Fulltext search...",
                                     uncannyCheeksCreateItemAction.ToArray(), createAction => new ComboBoxInformation(
                                         createAction.Illustration,
-                                        createAction.Item!.Name,
+                                        $"{createAction.Item!.Name} ({createAction.Item!.Price}gp)",
                                         createAction.Description,
                                         $"Uncanny Cheeks {createAction.Name}"),
                                     createAction => $"Create {createAction.Item!.Name} with Uncanny Cheeks", "Cancel"));
@@ -667,6 +681,18 @@ namespace Dawnsbury.Mods.Feats.Ancestries.Ratfolk
 
                     return null;
                 };
+            });
+        }
+
+        /// <summary>
+        /// Adds the Skittering Sneak Logic
+        /// </summary>
+        /// <param name="skitteringSneakFeat">The Skittering Sneak feat</param>
+        public static void AddSkitteringSneakLogic(TrueFeat skitteringSneakFeat)
+        {
+            skitteringSneakFeat.WithPermanentQEffect("You can move up to your full Speed when you Sneak.", delegate (QEffect self)
+            {
+                self.Id = QEffectId.SwiftSneak;
             });
         }
 

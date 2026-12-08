@@ -97,5 +97,15 @@ namespace Dawnsbury.Mods.Feats.Ancestries.Ratfolk.RegisteredComponents
         /// The Uncanny Cheeks ancestry feat name
         /// </summary>
         public static readonly FeatName UncannyCheeks = ModManager.RegisterFeatName("Uncanny Cheeks", "Uncanny Cheeks");
+
+        /// <summary>
+        /// The Skittering Sneak ancestry feat name
+        /// </summary>
+        public static readonly FeatName SkitteringSneak = ModManager.RegisterFeatName("Skittering Sneak", "Skittering Sneak");
+
+        /// <summary>
+        /// The Improved Uncanny Cheeks ancestry feat name
+        /// </summary>
+        public static readonly FeatName ImprovedUncannyCheeks = ModManager.RegisterFeatName("Improved Uncanny Cheeks", "Improved Uncanny Cheeks");
     }
 }

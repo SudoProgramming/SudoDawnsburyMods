@@ -142,6 +142,12 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger
                     .AddFeature(7, WellKnownClassFeature.ExpertInPerception)
                     .AddFeature(7, WellKnownClassFeature.WeaponSpecialization)
                     .AddFeature(9, WellKnownClassFeature.ExpertInClassDC)
+                    .AddFeature(9, "advanced deed", "You've learned a powerful new technique of your chosen way. You gain the advanced deed ability of the way you chose at 1st level.")
+                    .AddFeature(11, "blast dodger", "Your proficiency rank for Reflex saves increases to master. When you roll a success on a Reflex save, you get a critical success instead.")
+                    .AddFeature(13, WellKnownClassFeature.ExpertInUnarmoredDefenseAndLightArmorAndMediumArmor)
+                    .AddFeature(13, "Gunslinging legend", "our proficiency rank increases to legendary with simple and martial firearms and crossbows and to master with advanced firearms and crossbows. Your proficiency rank for simple weapons, martial weapons, and unarmed attacks increases to master.")
+                    .AddFeature(15, "greater deed", "You gain the greater deed ability of the way you chose at 1st level.")
+                    .AddFeature(15, WellKnownClassFeature.GreaterWeaponSpecialization)
                 )
                 .WithOnSheet(delegate (CalculatedCharacterSheetValues sheet)
                 {
@@ -195,10 +201,6 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger
                         values.SetProficiency(Trait.Unarmed, Proficiency.Master);
                         values.SetProficiency(Trait.Simple, Proficiency.Master);
                         values.SetProficiency(Trait.Martial, Proficiency.Master);
-
-                        values.SetProficiency(Trait.UnarmoredDefense, Proficiency.Expert);
-                        values.SetProficiency(Trait.LightArmor, Proficiency.Expert);
-                        values.SetProficiency(Trait.MediumArmor, Proficiency.Expert);
                     });
                 })
                 .WithOnCreature((creature) =>
@@ -213,7 +215,7 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger
                             }
                         });
                     }
-                    else if (creature.Level >= 11)
+                    if (creature.Level >= 11)
                     {
                         creature.AddQEffect(new QEffect("Blast Dodger", "When you roll a success on a Reflex save, you get a critical success instead.")
                         {
@@ -575,7 +577,7 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger
             Feat eagleEye = new TrueFeat(GunslingerFeatNames.EagleEye, 12, "Your practice with crossbows and firearms has sharpened your attention to detail.", "{b}Prerequisites{/b} expert in Perception\n\nYou become a master in Perception.", [])
                 .WithAvailableAsArchetypeFeat(GunslingerTraits.Gunslinger);
 
-            eagleEye.WithPrerequisite((CalculatedCharacterSheetValues values) => values.GetProficiency(Trait.Perception) >= Proficiency.Expert, "master in Deception");
+            eagleEye.WithPrerequisite((CalculatedCharacterSheetValues values) => values.GetProficiency(Trait.Perception) == Proficiency.Expert, "expert in Deception");
             eagleEye.WithOnSheet((CalculatedCharacterSheetValues sheet) =>
             {
                 sheet.SetProficiency(Trait.Perception, Proficiency.Master);

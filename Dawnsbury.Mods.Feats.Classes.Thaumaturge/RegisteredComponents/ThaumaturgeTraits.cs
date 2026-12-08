@@ -24,6 +24,11 @@ namespace Dawnsbury.Mods.Feats.Classes.Thaumaturge.RegisteredComponents
         public static readonly Trait Implement = ModManager.RegisterTrait("Implement", new TraitProperties("Implement", true));
 
         /// <summary>
+        /// The Implement Reaction trait
+        /// </summary>
+        public static readonly Trait ImplementReaction = ModManager.RegisterTrait("Implement Reaction", new TraitProperties("Implement Reaction", false));
+
+        /// <summary>
         /// The Weapon Implement trait
         /// </summary>
         public static readonly Trait WeaponImplement = ModManager.RegisterTrait("Weapon Implement", new TraitProperties("Weapon Implement", true));

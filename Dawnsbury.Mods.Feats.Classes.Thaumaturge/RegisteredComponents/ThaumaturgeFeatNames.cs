@@ -1,4 +1,6 @@
-﻿using Dawnsbury.Core.CharacterBuilder.Feats;
+﻿using System;
+using Dawnsbury.Core.CharacterBuilder.Feats;
+using Dawnsbury.Core.Mechanics.Zoning;
 using Dawnsbury.Modding;
 
 namespace Dawnsbury.Mods.Feats.Classes.Thaumaturge.RegisteredComponents
@@ -194,6 +196,46 @@ namespace Dawnsbury.Mods.Feats.Classes.Thaumaturge.RegisteredComponents
         /// The Magical Exploits class Feat
         /// </summary>
         public static readonly FeatName MagicalExploits = ModManager.RegisterFeatName("Magical Exploits", "Magical Exploits");
+
+        /// <summary>
+        /// The Share Weakness class Feat
+        /// </summary>
+        public static readonly FeatName ShareWeakness = ModManager.RegisterFeatName("Share Weakness", "Share Weakness");
+
+        /// <summary>
+        /// The Twin Weakness class FeatS
+        /// </summary>
+        public static readonly FeatName TwinWeakness = ModManager.RegisterFeatName("Twin Weakness", "Twin Weakness");
+
+        /// <summary>
+        /// The Shared Warding class Feat
+        /// </summary>
+        public static readonly FeatName SharedWarding = ModManager.RegisterFeatName("Shared Warding", "Shared Warding");
+
+        /// <summary>
+        /// The Intensify Investiture class Feat
+        /// </summary>
+        public static readonly FeatName IntensifyInvestiture = ModManager.RegisterFeatName("Intensify Investiture", "Intensify Investiture");
+
+        /// <summary>
+        /// The Esoteric Reflexes class Feat
+        /// </summary>
+        public static readonly FeatName EsotericReflexes = ModManager.RegisterFeatName("Esoteric Reflexes", "Esoteric Reflexes");
+
+        /// <summary>
+        /// The Trespass Teleportation class Feat
+        /// </summary>
+        public static readonly FeatName TrespassTeleportation = ModManager.RegisterFeatName("Trespass Teleportation", "Trespass Teleportation");
+
+        /// <summary>
+        /// The Ubiquitous Weakness class Feat
+        /// </summary>
+        public static readonly FeatName UbiquitousWeakness = ModManager.RegisterFeatName("Ubiquitous Weakness", "Ubiquitous Weakness");
+
+        /// <summary>
+        /// The Resolute class Feat
+        /// </summary>
+        public static readonly FeatName Resolute = ModManager.RegisterFeatName("Resolute Thaumaturge", "Resolute");
 
         /// <summary>
         /// The Esoterica Seller class Feat

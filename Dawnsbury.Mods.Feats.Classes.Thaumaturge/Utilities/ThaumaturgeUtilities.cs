@@ -395,6 +395,7 @@ namespace Dawnsbury.Mods.Feats.Classes.Thaumaturge.Utilities
 
             FeatName? firstImplement = (character.Tags.ContainsKey("First Implement") && character.Tags["First Implement"] is FeatName firstImplementFeatName) ? firstImplementFeatName : null;
             FeatName? secondImplement = (character.Tags.ContainsKey("Second Implement") && character.Tags["Second Implement"] is FeatName secondImplementFeatName) ? secondImplementFeatName : null;
+            FeatName? thirdImplement = (character.Tags.ContainsKey("Third Implement") && character.Tags["Third Implement"] is FeatName thirdImplementFeatName) ? thirdImplementFeatName : null;
             FeatName? dedicationImplement = (character.Tags.ContainsKey("Dedication Implement") && character.Tags["Dedication Implement"] is FeatName dedicationImplementFeatName) ? dedicationImplementFeatName : null;
 
             if (firstImplement != null)
@@ -404,6 +405,10 @@ namespace Dawnsbury.Mods.Feats.Classes.Thaumaturge.Utilities
             if (secondImplement != null)
             {
                 implementsToAdd.Add(LookupImplementID((FeatName)secondImplement, false));
+            }
+            if (thirdImplement != null)
+            {
+                implementsToAdd.Add(LookupImplementID((FeatName)thirdImplement, false));
             }
             if (dedicationImplement != null)
             {

@@ -15,8 +15,10 @@ using Dawnsbury.Core.CharacterBuilder.Feats.Features;
 using Dawnsbury.Core.CharacterBuilder.FeatsDb.Common;
 using Dawnsbury.Core.CharacterBuilder.FeatsDb.TrueFeatDb;
 using Dawnsbury.Core.CharacterBuilder.FeatsDb.TrueFeatDb.Archetypes;
+using Dawnsbury.Core.CharacterBuilder.FeatsDb.TrueFeatDb.Archetypes.Agnostic;
 using Dawnsbury.Core.CharacterBuilder.Selections.Options;
 using Dawnsbury.Core.CombatActions;
+using Dawnsbury.Core.Coroutines;
 using Dawnsbury.Core.Coroutines.Options;
 using Dawnsbury.Core.Coroutines.Options.Reactive;
 using Dawnsbury.Core.Coroutines.Requests;
@@ -210,7 +212,7 @@ namespace Dawnsbury.Mods.Feats.Classes.Thaumaturge
                     .AddFeature(5, "Second Implement", "You choose a second implement and gain the initiate benefit. Swapping an implement with another implement is a free action. All implements with reactions will prompt you to swap to it if it would trigger.")
                     .AddFeature(5, "Thaumaturge Weapon Expertise", "Expert in unarmed, simple and martial weapons")
                     .AddFeature(5, "Gunslinger weapon master", "Your proficiency rank increases to master with simple and martial firearms and crossbows. Your proficiency rank for advanced firearms and crossbows, simple weapons, martial weapons, and unarmed attacks increases to expert. You gain access to the critical specialization effects for firearms and crossbows.")
-                    .AddFeature(7, "Implement Adept")
+                    .AddFeature(7, "Implement Adept", "Choose one of your implements and gain the adept benefit for that implement.")
                     .AddFeature(7, "Master in Will")
                     .AddFeature(7, WellKnownClassFeature.WeaponSpecialization)
                     .AddFeature(7, WellKnownClassFeature.ExpertInClassDC)
@@ -218,6 +220,13 @@ namespace Dawnsbury.Mods.Feats.Classes.Thaumaturge
                     .AddFeature(9, WellKnownClassFeature.MasterInPerception)
                     .AddFeature(9, "Thaumaturgic expertise vulnerability", "You also gain an additional skill increase, which you can apply only to Arcana, Nature, Occultism, or Religion.")
                     .AddFeature(9, "Intensify vulnerability", "You gain the intensify vulnerability benefit of all of your implements, as well as the following action:\n{b}Intensify Vulnerability{/b} {icon:Action}\n{b}Fequency{/b} once per round\n{b}Requirements{/b} You're benefiting from Exploit Vulnerability, you can see the subject, and you haven't used Exploit Vulnerability this round.\n\nYou gain the intensified vulnerability benefit from one of the implements you're holding, which lasts until the beginning of your next turn.")
+                    .AddFeature(11, WellKnownClassFeature.ExpertInUnarmoredDefenseAndLightArmorAndMediumArmor)
+                    .AddFeature(11, "Second adept", "You gain the adept benefit of your second implement.")
+                    .AddFeature(13, "Greater resolve", "Your proficiency rank for Will saves increases to legendary. When you roll a critical failure on a Will save, you get a failure instead. When you roll a failure on a Will save against a damaging effect, you take half damage.")
+                    .AddFeature(13, "Weapon mastery", "Your proficiency ranks for unarmed attacks, simple weapons, and martial weapons increase to master.")
+                    .AddFeature(15, WellKnownClassFeature.GreaterWeaponSpecialization)
+                    .AddFeature(15, "Juggernaut", "Your proficiency rank for Fortitude saves increases to master. When you roll a success on a Fortitude save, you get a critical success instead.")
+                    .AddFeature(15, "Third implement", "It must be a different type of implement than your first and second implements. You gain the initiate benefit and intensify vulnerability benefit of your new implement.") // TODO
                 )
                 .WithOnSheet(delegate (CalculatedCharacterSheetValues sheet)
                 {
@@ -249,6 +258,25 @@ namespace Dawnsbury.Mods.Feats.Classes.Thaumaturge
                         sheet.AddSelectionOption(CreateLimitedSkillFeatOption(values, "ThaumaturgicExpertiseSkill", "Thaumaturgic Expertise Skill", 9, [Skill.Arcana, Skill.Nature, Skill.Occultism, Skill.Religion]).WithIsOptional());
                         sheet.AddFeat(intensifyVulnerabilityFeat, null);
                     });
+                    sheet.AddAtLevel(11, (CalculatedCharacterSheetValues values) =>
+                    {
+                        sheet.AddSelectionOption(new SingleFeatSelectionOption("SecondAdept", "Second Adept", 11, (Feat ft) => ft.HasTrait(ThaumaturgeTraits.AdeptImplement)));
+                    });
+                    sheet.AddAtLevel(13, (CalculatedCharacterSheetValues values) =>
+                    {
+                        sheet.Tags[CommonCharacterFeatures.GREATER_RESOLVE] = true;
+
+                        values.SetProficiency(Trait.Will, Proficiency.Legendary);
+
+                        values.SetProficiency(Trait.Unarmed, Proficiency.Master);
+                        values.SetProficiency(Trait.Simple, Proficiency.Master);
+                        values.SetProficiency(Trait.Martial, Proficiency.Master);
+                    });
+                    sheet.AddAtLevel(15, (CalculatedCharacterSheetValues values) =>
+                    {
+                        sheet.AddSelectionOption(new SingleFeatSelectionOption("ThirdImplement", "Third Implement", 15, (Feat ft) => ft.HasTrait(ThaumaturgeTraits.Implement)));
+                        values.SetProficiency(Trait.Fortitude, Proficiency.Master);
+                    });
                 })
                 .WithOnCreature(creature =>
                 {
@@ -262,6 +290,21 @@ namespace Dawnsbury.Mods.Feats.Classes.Thaumaturge
                         creature.AddQEffect(new QEffect("Resolve", "When you roll a success on a Will save, you get a critical success instead.")
                         {
                             AdjustSavingThrowCheckResult = (_, defense, _, checkResult) => defense == Defense.Will && checkResult == CheckResult.Success ? CheckResult.CriticalSuccess : checkResult
+                        });
+                    }
+                    if (creature.Level >= 15)
+                    {
+                        creature.AddQEffect(new QEffect("Juggernaut", "When you roll a success on a Fortitude save, you get a critical success instead.")
+                        {
+                            AdjustSavingThrowCheckResult = (QEffect savingThrowAdjust, Defense defense, CombatAction action, CheckResult result) =>
+                            {
+                                if (defense == Defense.Fortitude && result == CheckResult.Success)
+                                {
+                                    return CheckResult.CriticalSuccess;
+                                }
+
+                                return result;
+                            }
                         });
                     }
                 });
@@ -345,6 +388,37 @@ namespace Dawnsbury.Mods.Feats.Classes.Thaumaturge
             TrueFeat magicalExploitsFeat = new TrueFeat(ThaumaturgeFeatNames.MagicalExploits, 8, "Even with magic, you are learning how to exploit a targets weakness.", "Attack spells you cast will trigger mortal weakness or personal antithesis if they deal damage.", [ThaumaturgeTraits.Thaumaturge, Trait.Homebrew]);
             AddMagicalExploitsLogic(magicalExploitsFeat);
             yield return magicalExploitsFeat;
+
+
+            TrueFeat shareWeaknessFeat = new TrueFeat(ThaumaturgeFeatNames.ShareWeakness, 10, "You select an object from your esoterica that has great personal value to you, such as a locket or treasured ring, and you grant it to an adjacent ally, establishing a personal link that allows your ally to affect an enemy as if they were you.", "{b}Requirements{/b} You are Exploiting a creature's Vulnerability using mortal weakness.\n\nThe ally's Strikes apply the weakness from your mortal weakness the same way your Strikes do. This benefit ends when your Exploit Vulnerability ends or you Share Weakness again.", [Trait.Manipulate, ThaumaturgeTraits.Thaumaturge]);
+            shareWeaknessFeat.WithActionCost(1);
+            AddShareWeaknessLogic(shareWeaknessFeat);
+            yield return shareWeaknessFeat;
+
+            TrueFeat twinWeaknessFeat = new TrueFeat(ThaumaturgeFeatNames.TwinWeakness, 10, "As you make an attack augmented by your esoterica, you also press your implement against the creature, applying its weakness as your implement's energies sear the creature's flesh.", "{b}Requirements{/b} You're holding an implement and a weapon, you are using Exploit Vulnerability with mortal weakness or personal antithesis, and the target creature is within reach of both your implement and weapon.\n\nMake a melee Strike against the target of your Exploit Vulnerability. On any attack roll result but a critical failure, you also press your implement against the creature, automatically dealing the additional damage from Exploit Vulnerability. This is in addition to any damage from your Strike, including the weakness the Strike applies from Exploit Vulnerability. This counts as two attacks when calculating your multiple attack penalty.", [ThaumaturgeTraits.Thaumaturge]);
+            twinWeaknessFeat.WithActionCost(2);
+            AddTwinWeaknessLogic(twinWeaknessFeat);
+            yield return twinWeaknessFeat;
+
+            TrueFeat sharedWardingFeat = new TrueFeat(ThaumaturgeFeatNames.SharedWarding, 12, "You ward your allies from the attacks of your foes whenever you apply those protections to yourself.", "When you gain a status bonus to AC and saves from Esoteric Warden, you can choose to grant the same benefit to all allies within 30 feet.", [ThaumaturgeTraits.Thaumaturge]);
+            sharedWardingFeat.WithPrerequisiteFeatName(ThaumaturgeFeatNames.EsotericWarden);
+            AddSharedWardingLogic(sharedWardingFeat);
+            yield return sharedWardingFeat;
+
+            TrueFeat intensifyInvestitureFeat = new TrueFeat(ThaumaturgeFeatNames.IntensifyInvestiture, 12, "Your bond to your invested items enables you to put more of yourself into them.", "{b}Frequencey{/b} Once per combat\n\nChoose an item with a static DC. The next time this item is used, you can use your thaumaturge class DC instead of the item's DC if it is higher.", [ThaumaturgeTraits.Thaumaturge]);
+            intensifyInvestitureFeat.WithActionCost(0);
+            AddIntensifyInvestitureLogic(intensifyInvestitureFeat);
+            yield return intensifyInvestitureFeat;
+
+            TrueFeat esotericReflexesFeat = new TrueFeat(ThaumaturgeFeatNames.EsotericReflexes, 14, "Reacting with an implement becomes instinct.", "At the start of your turn, you gain an additional reaction, which you can use for only reactions granted by your implements.", [ThaumaturgeTraits.Thaumaturge]);
+            esotericReflexesFeat.WithPrerequisite((CalculatedCharacterSheetValues values) => (values.HasFeat(ThaumaturgeFeatNames.AmuletAdept) || values.HasFeat(ThaumaturgeFeatNames.BellAdept) || values.HasFeat(ThaumaturgeFeatNames.WeaponAdept) || (values.HasFeat(ThaumaturgeFeatNames.ImplementInitiate) && (values.HasFeat(ThaumaturgeFeatNames.AmuletImplementDedication) || values.HasFeat(ThaumaturgeFeatNames.BellImplementDedication) || values.HasFeat(ThaumaturgeFeatNames.WeaponImplementDedication)))), "No Implement with a reaction");
+            AddEsotericReflexesLogic(esotericReflexesFeat);
+            yield return esotericReflexesFeat;
+
+            TrueFeat trespassTeleportationFeat = new TrueFeat(ThaumaturgeFeatNames.TrespassTeleportation, 14, "You can hunt your foe to the ends of creation.", "{b}Trigger{/b} The target of your Exploit Vulnerability is within 120 feet and uses a teleportation effect.\n{b}Requirements{/b} You are benefiting from Exploit Vulnerability.\n\nYou teleport along with the enemy, appearing the same direction and distance from it as you were before it teleported (or the nearest unoccupied space if your destination is occupied). Any allies affected by Share Weakness or Ubiquitous Weakness, if you have those abilities, can spend their reaction to teleport along with the enemy if they're within 120 of the enemy and choose to do so.", [Trait.Occult, Trait.Teleportation, ThaumaturgeTraits.Thaumaturge]);
+            trespassTeleportationFeat.WithActionCost(Dawnsbury.Constants.ACTION_COST_REACTION);
+            AddTrespassTeleportationLogic(trespassTeleportationFeat);
+            yield return trespassTeleportationFeat;
 
             // Dedication and Archetype
             string dedicationLeadInText = "{Red}NOTE: Your implement is only used for Glimpse Vulnerability and you gain no other benefit.\nIf you take Implement Initiate at level 6 or later you will gain the following benefit:{/Red}\n\n";
@@ -437,6 +511,15 @@ namespace Dawnsbury.Mods.Feats.Classes.Thaumaturge
             AddWeaponImplementLogic(implementInitiate, true);
 
             yield return implementInitiate;
+
+            Feat resolute = new TrueFeat(ThaumaturgeFeatNames.Resolute, 12, "You've tempered your mind and become resolute against effects that strain your willpower.", "Your proficiency rank for Will saves increases to master.", [])
+               .WithAvailableAsArchetypeFeat(ThaumaturgeTraits.Thaumaturge)
+               .WithPrerequisite((CalculatedCharacterSheetValues values) => values.GetProficiency(Trait.Will) == Proficiency.Expert, "Expert in Will");
+            resolute.WithOnSheet((CalculatedCharacterSheetValues sheet) =>
+            {
+                sheet.SetProficiency(Trait.Will, Proficiency.Master);
+            });
+
         }
 
         /// <summary>
@@ -590,7 +673,10 @@ namespace Dawnsbury.Mods.Feats.Classes.Thaumaturge
                                             {
                                                 bool holdingAmulet = ThaumaturgeUtilities.AnyHeldImplementsMatchID(Enums.ImplementIDs.Amulet, owner);
                                                 bool hasAmuletAdept = owner.HasFeat(ThaumaturgeFeatNames.AmuletAdept);
-                                                if (thaumaturge == owner && owner.Actions.CanTakeReaction() && ThaumaturgeUtilities.IsCreatureHoldingOrCarryingImplement(Enums.ImplementIDs.Amulet, owner) && ally.DistanceTo(owner) <= 3 && await owner.AskToUseReaction((holdingAmulet ? "Use " : "Swap to Amulet to use ") + ImplementDetails.AmuletInitiateBenefitName + " to give resistance equal to " + (2 + owner.Level) + " against this attack?" + (hasAmuletAdept ? $" They will also gain 5 damage resistence to {damage.Kind} until the start of your turn." : string.Empty)))
+
+                                                string reactionText = (holdingAmulet ? "Use " : "Swap to Amulet to use ") + ImplementDetails.AmuletInitiateBenefitName + " to give resistance equal to " + (2 + owner.Level) + " against this attack?" + (hasAmuletAdept ? $" They will also gain 5 damage resistence to {damage.Kind} until the start of your turn." : string.Empty);
+
+                                                if (thaumaturge == owner && owner.Actions.CanTakeReaction(reactionText, [ThaumaturgeTraits.ImplementReaction]) && ThaumaturgeUtilities.IsCreatureHoldingOrCarryingImplement(Enums.ImplementIDs.Amulet, owner) && ally.DistanceTo(owner) <= 3 && await owner.AskToUseReaction(reactionText, [ThaumaturgeTraits.ImplementReaction]))
                                                 {
                                                     if (await ThaumaturgeUtilities.HeldImplementOrSwap(Enums.ImplementIDs.Amulet, owner, " use Amulet reaction"))
                                                     {
@@ -672,7 +758,10 @@ namespace Dawnsbury.Mods.Feats.Classes.Thaumaturge
                                         {
                                             QEffect exploitEffect = action.Owner.QEffects.First(qe => qe.Id == ThaumaturgeQEIDs.ExploitVulnerabilityTarget);
                                             bool holdingBell = ThaumaturgeUtilities.AnyHeldImplementsMatchID(Enums.ImplementIDs.Bell, owner);
-                                            if (exploitEffect.Tag != null && exploitEffect.Tag is Creature thaumaturge && thaumaturge == owner && owner.Actions.CanTakeReaction() && ThaumaturgeUtilities.IsCreatureHoldingOrCarryingImplement(Enums.ImplementIDs.Bell, owner) && owner.DistanceTo(action.Owner) <= 6 && await owner.AskToUseReaction((holdingBell ? "Use " : "Swap to Bell to use ") + ImplementDetails.BellInitiateBenefitName + ": " + (actionIsSpell ? " Target makes Fortitude save or becomes stupefied?" : " Target makes Will save or becomes your choice of enfeebled or clumsy?")))
+
+                                            string reactionText = (holdingBell ? "Use " : "Swap to Bell to use ") + ImplementDetails.BellInitiateBenefitName + ": " + (actionIsSpell ? " Target makes Fortitude save or becomes stupefied?" : " Target makes Will save or becomes your choice of enfeebled or clumsy?");
+
+                                            if (exploitEffect.Tag != null && exploitEffect.Tag is Creature thaumaturge && thaumaturge == owner && owner.Actions.CanTakeReaction(reactionText, [ThaumaturgeTraits.ImplementReaction]) && ThaumaturgeUtilities.IsCreatureHoldingOrCarryingImplement(Enums.ImplementIDs.Bell, owner) && owner.DistanceTo(action.Owner) <= 6 && await owner.AskToUseReaction(reactionText, [ThaumaturgeTraits.ImplementReaction]))
                                             {
                                                 if (await ThaumaturgeUtilities.HeldImplementOrSwap(Enums.ImplementIDs.Bell, owner, " use Bell reaction"))
                                                 {
@@ -1702,7 +1791,7 @@ namespace Dawnsbury.Mods.Feats.Classes.Thaumaturge
                         Name = "Implements Interruption",
                         Description = "When you use Implement's Interruption and fail (but don't critically fail) the Strike, you deal 1 damage of the weapon's normal type, possibly applying any bonus damage due to the target's weakness.",
                         OverheadName = "*Implements Interruption*",
-                        StrikeAndReactionTraits = [Trait.ReactiveAttack, Trait.AttackOfOpportunity, Trait.Magical],
+                        StrikeAndReactionTraits = [ThaumaturgeTraits.ImplementReaction, Trait.ReactiveAttack, Trait.AttackOfOpportunity, Trait.Magical],
                         RestrictToOnlyAgainstWhom = (QEffect restrictEffect, Creature provoker) =>
                         {
                             return provoker.QEffects.Any(qe => (qe.Id == ThaumaturgeQEIDs.ExploitVulnerabilityTarget && qe.Tag == restrictEffect.Owner));
@@ -2130,6 +2219,7 @@ namespace Dawnsbury.Mods.Feats.Classes.Thaumaturge
                             afterYouTakeAction.Owner.AddQEffect(new QEffect(ExpirationCondition.Never)
                             {
                                 Id = ThaumaturgeQEIDs.EsotericWardenAC,
+                                Source = afterYouTakeAction.Owner,
                                 Illustration = ThaumaturgeModdedIllustrations.EsotericWarden,
                                 Name = "Esoteric Warden AC (" + target.Name + ")",
                                 Description = "+" + esotericWardenValue + " status bonus to AC against " + target.Name,
@@ -2141,6 +2231,7 @@ namespace Dawnsbury.Mods.Feats.Classes.Thaumaturge
                             afterYouTakeAction.Owner.AddQEffect(new QEffect(ExpirationCondition.Never)
                             {
                                 Id = ThaumaturgeQEIDs.EsotericWardenSave,
+                                Source = afterYouTakeAction.Owner,
                                 Illustration = ThaumaturgeModdedIllustrations.EsotericWarden,
                                 Name = "Esoteric Warden Saving Throw (" + target.Name + ")",
                                 Description = "+" + esotericWardenValue + " status bonus to Saving Throws against " + target.Name,
@@ -2329,6 +2420,15 @@ namespace Dawnsbury.Mods.Feats.Classes.Thaumaturge
                         if (result >= CheckResult.Success)
                         {
                             QEffect flatFooted = QEffect.FlatFooted("Divine Disharmony");
+                            flatFooted.IsFlatFootedTo = (QEffect flatFootedEffect, Creature? attacker, CombatAction? action) =>
+                            {
+                                if (attacker == owner)
+                                {
+                                    return "Divine Disharmony";
+                                }
+
+                                return null;
+                            };
                             flatFooted.Owner = defender;
                             flatFooted.ExpiresAt = ExpirationCondition.ExpiresAtEndOfYourTurn;
                             if (result == CheckResult.CriticalSuccess)
@@ -2751,6 +2851,354 @@ namespace Dawnsbury.Mods.Feats.Classes.Thaumaturge
             });
         }
 
+        /// <summary>
+        /// Adds the logic for the Share Weakness class feat
+        /// </summary>
+        /// <param name="shareWeaknessFeat">The Share Weakness feat object</param>
+        public static void AddShareWeaknessLogic(Feat shareWeaknessFeat)
+        {
+            shareWeaknessFeat.WithPermanentQEffect("Let an ally's Strikes trigger your mortal weakness", delegate (QEffect self)
+            {
+                self.ProvideMainAction = (QEffect mainActionEffect) =>
+                {
+                    Creature owner = mainActionEffect.Owner;
+                    CombatAction shareWeaknessAction = new CombatAction(owner, IllustrationName.Action, "Share Weakness", [Trait.Manipulate], shareWeaknessFeat.RulesText, Target.RangedCreature(1000)
+                        .WithAdditionalConditionOnTargetCreature((Creature attacker, Creature target) =>
+                        {
+                            if (!attacker.FriendOfAndNotSelf(target))
+                            {
+                                return Usability.NotUsableOnThisCreature("not ally");
+                            }
+                            else if (!attacker.QEffects.Any(qEffect => qEffect is ExploitEffect exploitEffect && exploitEffect.IsARealWeakness()))
+                            {
+                                return Usability.NotUsable("Not Exploiting a creature's mortal weakness");
+                            }
+
+                            return Usability.Usable;
+                        }))
+                        .WithActionCost(1)
+                        .WithActionId(ThaumaturgeActionIDs.ShareWeakness)
+                        .WithEffectOnEachTarget(async (CombatAction action, Creature attacker, Creature ally, CheckResult result) =>
+                        {
+                            foreach (QEffect qEffect in attacker.QEffects.Where(qEffect => qEffect.Id == ThaumaturgeQEIDs.ShareWeakness))
+                            {
+                                qEffect.ExpiresAt = ExpirationCondition.Immediately;
+                            }
+
+                            ExploitEffect? exploitEffect = (ExploitEffect?)attacker.QEffects.FirstOrDefault(qEffect => qEffect is ExploitEffect expEffect && expEffect.IsARealWeakness());
+                            if (exploitEffect != null)
+                            {
+                                ally.AddQEffect(exploitEffect);
+
+                                QEffect shareWeaknessEffect = new QEffect()
+                                {
+                                    Id = ThaumaturgeQEIDs.ShareWeakness,
+                                    Tag = ally,
+                                    WhenExpires = (QEffect expireEffect) =>
+                                    {
+                                        if (expireEffect.Tag is Creature allyToRmove)
+                                        {
+                                            Action<QEffect>? originalWhenExpires = exploitEffect.WhenExpires;
+                                            exploitEffect.WhenExpires = null;
+                                            allyToRmove.RemoveAllQEffects(qEffect => qEffect == exploitEffect);
+                                            exploitEffect.WhenExpires = originalWhenExpires;
+                                        }
+                                    }
+                                };
+
+                                exploitEffect.WhenExpires = (QEffect expiresEffect) =>
+                                {
+                                    shareWeaknessEffect.ExpiresAt = ExpirationCondition.Immediately;
+                                };
+
+                                attacker.AddQEffect(shareWeaknessEffect);
+                            }
+                        });
+
+                    return new ActionPossibility(shareWeaknessAction);
+                };
+            });
+        }
+
+        /// <summary>
+        /// Adds the logic for the Twin Weakness class feat
+        /// </summary>
+        /// <param name="twinWeaknessFeat">The Twin Weakness feat object</param>
+        public static void AddTwinWeaknessLogic(Feat twinWeaknessFeat)
+        {
+            twinWeaknessFeat.WithPermanentQEffect("Attack and use your implement to trigger the weakness again.", delegate (QEffect self)
+            {
+                self.ProvideStrikeModifier = (Item item) =>
+                {
+                    Creature owner = self.Owner;
+                    CombatAction twinWeaknessAction = owner.CreateStrike(item)
+                        .WithActionCost(2)
+                        .WithActionId(ThaumaturgeActionIDs.TwinWeakness)
+                        .WithName("Twin Weakness");
+                    twinWeaknessAction.WithDescription(StrikeRules.CreateBasicStrikeDescription2(twinWeaknessAction.StrikeModifiers, additionalAttackRollText: "On any attack roll result but a critical failure, you also press your implement against the creature, automatically dealing the additional damage from Exploit Vulnerability. This is in addition to any damage from your Strike, including the weakness the Strike applies from Exploit Vulnerability. This counts as two attacks when calculating your multiple attack penalty."));
+                    twinWeaknessAction.StrikeModifiers.OnEachTarget = async (Creature attacker, Creature defender, CheckResult result) =>
+                    {
+                        attacker.Actions.AttackedThisManyTimesThisTurn++;
+                        ExploitEffect? exploitEffect = (ExploitEffect?)attacker.QEffects.FirstOrDefault(qEffect => qEffect is ExploitEffect expEffect && expEffect.Target == defender);
+                        if (exploitEffect != null)
+                        {
+                            if (result != CheckResult.CriticalFailure)
+                            {
+                                //defender.WeaknessAndResistance.AddSpecialWeakness(new SpecialResistance(exploitEffect.ExploitedWeakness.DamageKind.ToString() + " (Twin Weakness)", (CombatAction? action, DamageKind damageKind) =>
+                                //{
+                                //    if (action == twinWeaknessAction)
+                                //    {
+                                //        return true;
+                                //    }
+
+                                //    return false;
+                                //}, exploitEffect.ExploitedWeakness.Value * 2, null));
+                                //defender.WeaknessAndResistance.AddWeakness(DamageKind.Positive, 10);
+                                CombatAction dummyPressImplementAction = new CombatAction(attacker, IllustrationName.Action, "Twin Weakness", [], "[dummy]", twinWeaknessAction.Target);
+                                await CommonSpellEffects.DealDirectDamage(dummyPressImplementAction, defender, exploitEffect.ExploitedWeakness.Value.ToString(), exploitEffect.ExploitedWeakness.DamageKind);
+                                attacker.Actions.AttackedThisManyTimesThisTurn++;
+                            }
+                        }
+                    };
+
+                    ((CreatureTarget)twinWeaknessAction.Target).WithAdditionalConditionOnTargetCreature((Creature attacker, Creature defender) =>
+                    {
+                        if (!ThaumaturgeUtilities.IsCreatureHoldingAnyImplement(attacker))
+                        {
+                            return Usability.NotUsable("Must be holding an implement");
+                        }
+                        else if (!attacker.QEffects.Any(qEffect => qEffect is ExploitEffect))
+                        {
+                            return Usability.NotUsable("Must be exploiting a creature");
+                        }
+                        else if (!attacker.QEffects.Any(qEffect => qEffect is ExploitEffect exploitEffect && exploitEffect.Target == defender))
+                        {
+                            return Usability.NotUsableOnThisCreature("Not Exploit Target");
+                        }
+
+                        return Usability.Usable;
+                    });
+
+                    return twinWeaknessAction;
+                };
+                self.AfterYouDealDamage = async (Creature attacker, CombatAction twinWeaknessAction, Creature defender) =>
+                {
+                    //if (twinWeaknessAction.ActionId == ThaumaturgeActionIDs.TwinWeakness)
+                    //{
+                    //    ExploitEffect? exploitEffect = (ExploitEffect?)attacker.QEffects.FirstOrDefault(qEffect => qEffect is ExploitEffect expEffect && expEffect.Target == defender);
+                    //    if (exploitEffect != null)
+                    //    {
+                    //        if (twinWeaknessAction.CheckResult != CheckResult.CriticalFailure)
+                    //        {
+                    //            CombatAction dummyPressImplementAction = new CombatAction(attacker, IllustrationName.Action, "Twin Weakness", [], "[dummy]", twinWeaknessAction.Target);
+                    //            await CommonSpellEffects.DealDirectDamage(dummyPressImplementAction, defender, "0", exploitEffect.ExploitedWeakness.DamageKind);
+                    //        }
+                    //    }
+                    //}
+                };
+            });
+        }
+
+        /// <summary>
+        /// Adds the logic for the Shared Warding class feat
+        /// </summary>
+        /// <param name="sharedWardingFeat">The Shared Warding feat object</param>
+        public static void AddSharedWardingLogic(Feat sharedWardingFeat)
+        {
+            sharedWardingFeat.WithPermanentQEffect("You share your Esoteric Warden bonuses with all allies in 30 feet.", delegate (QEffect self)
+            {
+                //self.StateCheckWithVisibleChanges = async (QEffect stateCheck) =>
+                //{
+                //    Creature owner = stateCheck.Owner;
+                //    QEffect? wardingACEffect = owner.QEffects.FirstOrDefault(qEffect => qEffect.Id == ThaumaturgeQEIDs.EsotericWardenAC && qEffect.Source == owner);
+                //    QEffect? wardingSaveEffect = owner.QEffects.FirstOrDefault(qEffect => qEffect.Id == ThaumaturgeQEIDs.EsotericWardenSave && qEffect.Source == owner);
+
+                //    if (wardingACEffect != null && !owner.QEffects.Any(qEffect => qEffect.Name == "ESOTERIC WARDEN SHARE AC"))
+                //    {
+                //        QEffect acShareTracking = new QEffect() { Name = "ESOTERIC WARDEN SHARE AC" };
+                //        owner.AddQEffect(acShareTracking);
+
+                //        wardingACEffect.WhenExpires = async ()
+
+                //    }
+                //};
+
+                self.YouAcquireQEffect = (QEffect youAccuireEffect, QEffect effectGained) =>
+                {
+                    Creature owner = youAccuireEffect.Owner;
+
+                    if ((effectGained.Id == ThaumaturgeQEIDs.EsotericWardenAC || effectGained.Id == ThaumaturgeQEIDs.EsotericWardenSave) && effectGained.Source == owner)
+                    {
+                        foreach (Creature ally in owner.Battle.AllCreatures.Where(creature => owner.FriendOfAndNotSelf(creature) && owner.DistanceTo(creature) <= 6 && owner.HasLineOfEffectTo(creature) < CoverKind.Blocked))
+                        {
+                            if (!ally.QEffects.Any(qEffect => qEffect.Id == effectGained.Id && qEffect.Source == effectGained.Source))
+                            {
+                                ally.AddQEffect(effectGained);
+                            }
+                        }
+                    }
+
+                    return effectGained;
+                };
+            });
+        }
+
+        /// <summary>
+        /// Adds the logic for the Intensify Investiture class feat
+        /// </summary>
+        /// <param name="intensifyInvestitureFeat">The Intensify Investiture feat object</param>
+        public static void AddIntensifyInvestitureLogic(Feat intensifyInvestitureFeat)
+        {
+            intensifyInvestitureFeat.WithPermanentQEffect("You can use your class DC instead of an item's static dc.", delegate (QEffect self)
+            {
+                self.ProvideMainAction = (QEffect provideMainAction) =>
+                {
+                    Creature owner = provideMainAction.Owner;
+
+                    CombatAction intensifyInvestitureAction = new CombatAction(owner, IllustrationName.FreeAction, "Intensify Investiture", [], intensifyInvestitureFeat.RulesText, Target.Self()
+                        .WithAdditionalRestriction((Creature user) =>
+                        {
+                            if (user.HasEffect(ThaumaturgeQEIDs.IntensifyInvestiture))
+                            {
+                                return "Already used this combat";
+                            }
+                            else if (!user.AllItems.Any(item => item.StaticDC != 0 && item.StaticDC < user.ClassDC()))
+                            {
+                                return "No items with a lower static DC";
+                            }
+
+                            return null;
+                        }))
+                        .WithActionCost(0)
+                        .WithEffectOnSelf(async (CombatAction action, Creature user) =>
+                        {
+                            Item[] items = user.AllItems.Where(item => item.StaticDC != 0 && item.StaticDC < user.ClassDC()).ToArray();
+                            RequestResult requestResult = await user.Battle.SendRequest(new ComboBoxInputRequest<Item>(user, "", IllustrationName.FreeAction, "Fulltext search...", items, item => new ComboBoxInformation(item.Illustration, item.Name, item.Description ?? string.Empty, $"IntensifyInvestiture-{item.Name}"), item => $"Raise {item.Name}'s static dc of {item.StaticDC} to {user.ClassDC()}", "Cancel"));
+                            
+                            if (requestResult.ChosenOption is CancelOption)
+                            {
+                                action.RevertRequested = true;
+                                return;
+                            }
+
+                            if (requestResult.ChosenOption is ComboBoxInputOption<Item> selectedOption)
+                            {
+                                if (selectedOption.SelectedObject is Item selectedItem)
+                                {
+                                    int originalStaticDC = selectedItem.StaticDC;
+
+                                    user.AddQEffect(new QEffect()
+                                    {
+                                        Id = ThaumaturgeQEIDs.IntensifyInvestiture,
+                                        YouBeginAction = async (QEffect youBeginAction, CombatAction action) =>
+                                        {
+                                            Creature itemUser = youBeginAction.Owner;
+                                            if (action.Item != null && action.Item == selectedItem && action.Item.StaticDC != originalStaticDC)
+                                            {
+                                                action.Item.WithStaticDC(originalStaticDC);
+                                            }
+                                        }
+                                    });
+
+                                    selectedItem.WithStaticDC(user.ClassDC());
+                                }
+                            }
+                        });
+
+                    return new ActionPossibility(intensifyInvestitureAction);
+                };
+            });
+        }
+
+        /// <summary>
+        /// Adds the logic for the Esoteric Reflexes class feat
+        /// </summary>
+        /// <param name="esotericReflexesFeat">The Esoteric Reflexes feat object</param>
+        public static void AddEsotericReflexesLogic(Feat esotericReflexesFeat)
+        {
+            esotericReflexesFeat.WithPermanentQEffect("You gain an additional reaction to use for implement reactions.", delegate (QEffect self)
+            {
+                self.OfferExtraReaction = (QEffect offerExtraReaction, string prompt, Trait[] traits) =>
+                {
+                    if (traits.Contains(ThaumaturgeTraits.ImplementReaction))
+                    {
+                        return "Esoteric Reflexes";
+                    }
+
+                    return null;
+                };
+            });
+        }
+
+        /// <summary>
+        /// Adds the logic for the Trespass Teleportation class feat
+        /// </summary>
+        /// <param name="trespassTeleportationFeat">The Trespass Teleportation feat object</param>
+        public static void AddTrespassTeleportationLogic(Feat trespassTeleportationFeat)
+        {
+            trespassTeleportationFeat.WithPermanentQEffect("Follow a teleporting enemy.", delegate (QEffect self)
+            {
+                self.StateCheck = (QEffect stateCheck) =>
+                {
+                    Creature owner = self.Owner;
+                    ExploitEffect? exploitEffect = (ExploitEffect?)owner.QEffects.FirstOrDefault(qe => qe is ExploitEffect);
+                    if (exploitEffect != null)
+                    {
+                        Creature enemy = exploitEffect.Target;
+                        enemy.AddQEffect(new QEffect(ExpirationCondition.Ephemeral)
+                        {
+                            YouBeginAction = async (QEffect beginAction, CombatAction action) =>
+                            {
+                                if (action.HasTrait(Trait.Teleportation) && owner.DistanceTo(enemy) <= 24 && owner.HasLineOfEffectTo(enemy) < CoverKind.Blocked && await owner.AskToUseReaction($"{enemy.Name} is using a Teleportation action, use Trespass Teleportation to follow?"))
+                                {
+                                    List<Creature> creaturesToTeleport = new List<Creature>() { owner };
+                                    if (owner.HasFeat(ThaumaturgeFeatNames.ShareWeakness) || owner.HasFeat(ThaumaturgeFeatNames.UbiquitousWeakness))
+                                    {
+                                        foreach (Creature ally in owner.Battle.AllCreatures.Where(creature => owner.FriendOfAndNotSelf(creature) && creature.DistanceTo(enemy) <= 24 && creature.HasLineOfEffectTo(enemy) < CoverKind.Blocked))
+                                        {
+                                            if (await ally.AskToUseReaction($"{enemy.Name} is using a Teleportation action, use your reaction to follow from ally's Trespass Teleportation feature?"))
+                                            {
+                                                creaturesToTeleport.Add(ally);
+                                            }
+                                        }
+                                    }
+
+                                    Tile? sourceTeleportTile = action.ChosenTargets.ChosenTile;
+                                    if (sourceTeleportTile != null)
+                                    {
+                                        int maxRange = 5;
+                                        List<Tile> possibleTiles = owner.Battle.Map.AllTiles.Where(tile => tile != sourceTeleportTile && tile.DistanceTo(sourceTeleportTile) < maxRange)
+                                        .OrderBy(tile => tile.DistanceTo(sourceTeleportTile))
+                                        .ThenBy(tile => tile.Y)
+                                        .ThenBy(tile => tile.X).ToList();
+
+                                        foreach (Creature creatureToTeleport in creaturesToTeleport)
+                                        {
+                                            bool foundAFreeTile = false;
+                                            foreach (Tile possibleTile in possibleTiles)
+                                            {
+                                                if (possibleTile.IsTrulyGenuinelyFreeTo(creatureToTeleport))
+                                                {
+                                                    foundAFreeTile = true;
+                                                    await CommonSpellEffects.Teleport(creatureToTeleport, possibleTile);
+                                                    break;
+                                                }
+                                            }
+
+                                            if (!foundAFreeTile)
+                                            {
+                                                owner.Battle.Log($"Could not teleport {creatureToTeleport.Name} as there isn't a valid open tile for them close enough.");
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        });
+                    }
+                };
+            });
+        }
+
         private static void AddImplementEnsureLogic(Feat implementFeat, bool isDedication = false)
         {
             implementFeat.WithOnSheet((character) =>
@@ -2770,14 +3218,25 @@ namespace Dawnsbury.Mods.Feats.Classes.Thaumaturge
             //});
         }
 
-        private static void AddLevelTag(Feat feat, bool isDedication = false)
+        private static void AddLevelTag(Feat feat, bool isDedication = false, bool thirdDedicationOverride = false)
         {
             feat.WithOnSheet(values =>
             {
                 string tagName = "Dedication Implement";
                 if (!isDedication)
                 {
-                    tagName = values.CurrentLevel > 1 ? "Second Implement" : "First Implement";
+                    if (values.CurrentLevel == 1)
+                    {
+                        tagName = "First Implement";
+                    }
+                    else if (values.CurrentLevel < 15)
+                    {
+                        tagName = "Second Implement";
+                    }
+                    else
+                    {
+                        tagName = "Third Implement";
+                    }
                 }
                 values.Tags[tagName] = feat.FeatName;
             });

@@ -27,5 +27,15 @@ namespace Dawnsbury.Mods.Feats.Classes.Thaumaturge.RegisteredComponents
         /// The Ring Bell persistent Action ID 
         /// </summary>
         public static readonly ActionId RingBell = ModManager.RegisterEnumMember<ActionId>("Ring Bell AID");
+
+        /// <summary>
+        /// The Share Weakness persistent Action ID 
+        /// </summary>
+        public static readonly ActionId ShareWeakness = ModManager.RegisterEnumMember<ActionId>("Share Weakness AID");
+
+        /// <summary>
+        /// The Twin Weakness persistent Action ID 
+        /// </summary>
+        public static readonly ActionId TwinWeakness = ModManager.RegisterEnumMember<ActionId>("Twin Weakness AID");
     }
 }

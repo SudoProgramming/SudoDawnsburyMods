@@ -370,74 +370,7 @@ namespace Dawnsbury.Mods.Feats.Ancestries.Ratfolk
             // Adds a permanent effect that gives the user +1 circumstance to AC against creatures tumbled through
             tumblingTricksterFeat.WithPermanentQEffect("+1 Circumstance to AC after Tumble Through", delegate (QEffect self)
             {
-                // As you begin striding a tracking effect is added if a tumble through is needed
-                self.YouBeginAction = async (QEffect tumblingTrickersEffect, CombatAction action) =>
-                {
-                    Creature? tumbleThroughCreature = null;
-
-                    if (action.Name == "Tumble Through" && action.ChosenTargets != null && action.ChosenTargets.ChosenCreature != null)
-                    {
-                        tumbleThroughCreature = action.ChosenTargets.ChosenCreature;
-                    }
-
-                    // Checks that the action is a Stride and that the chosen tile is valid
-                    else  if (action.ActionId == ActionId.Stride && action.ChosenTargets != null && action.ChosenTargets.ChosenTile != null && !tumblingTrickersEffect.Owner.HasEffect(RatfolkQEIDs.TumblingTrickster))
-                    {
-                        // Uses the Pathfinding to determine if the path will go through a creature requiring a Tumble Through
-                        tumbleThroughCreature = await GetTumbleThroughCreature(tumblingTrickersEffect.Owner, action.ChosenTargets.ChosenTile);
-                    }
-
-                    // If a tumble through is needed from Pathfinding a tracking effect is added that will be checked after movement is complete
-                    // The two details we need to remember are the starting tile (Tuple item 1) and the creature tumbled through (Tuple item 2)
-                    if (tumbleThroughCreature != null)
-                    {
-                        tumblingTrickersEffect.Owner.AddQEffect(new QEffect(ExpirationCondition.EphemeralAtEndOfImmediateAction)
-                        {
-                            Id = RatfolkQEIDs.TumblingTrickster,
-                            Tag = new Tuple<CombatAction, Creature> (action, tumbleThroughCreature)
-                        });
-                    }
-                };
-
-                // After a stride is complete the tracking effect placed before striding is checked and a bonus might be set
-                self.AfterYouTakeAction = async (QEffect postTumbleThrough, CombatAction action) =>
-                {
-                    if (action.ActionId == ActionId.Stride && action.ChosenTargets != null && action.ChosenTargets.ChosenTile != null)
-                    {
-                        // The tumbling trickster tracking effect set before striding is gathered and extrapolates the tag named into tumbleDetails. Then the starting tile and the current tile are checked. If they are the same the tumble through failed
-                        QEffect? tumblingEffect = postTumbleThrough.Owner.QEffects.FirstOrDefault(qe => qe.Id == RatfolkQEIDs.TumblingTrickster);
-
-                        if (tumblingEffect != null && tumblingEffect.Tag is Tuple<CombatAction, Creature> tumbleDetails)
-                        {
-                            Creature? creatureForBonus = null;
-                            CombatAction tumbleAction = tumbleDetails.Item1;
-                            if (tumbleAction.Name == "Tumble Through" && tumbleAction.CheckResult >= CheckResult.Success)
-                            {
-                                creatureForBonus = tumbleDetails.Item2;
-                            }
-                            else if (tumbleAction.ActionId == ActionId.Stride && action.ChosenTargets.ChosenTile == postTumbleThrough.Owner.Occupies)
-                            {
-                                creatureForBonus = tumbleDetails.Item2;
-                            }
-                            if (creatureForBonus != null)
-                            {
-                                // A successful tumble through means an effect bonus is added for AC when that creature attacks
-                                postTumbleThrough.Owner.AddQEffect(new QEffect(ExpirationCondition.ExpiresAtStartOfYourTurn)
-                                {
-                                    BonusToDefenses = (QEffect bonusToAC, CombatAction? action, Defense defense) =>
-                                    {
-                                        if (defense == Defense.AC && action != null && action.Owner != null && action.Owner == creatureForBonus)
-                                        {
-                                            return new Bonus(1, BonusType.Circumstance, "Tumbling Trickster", true);
-                                        }
-
-                                        return null;
-                                    }
-                                });
-                            }
-                        }
-                    }
-                };
+                self.WithTumblingTricksterLogic();
             });
         }
 
@@ -684,8 +617,7 @@ namespace Dawnsbury.Mods.Feats.Ancestries.Ratfolk
                 mirrorEntity.AddQEffect(MirrorEntity.AncestryDefenseBonus(Defense.Reflex));
                 mirrorEntity.AddQEffect(new QEffect("Snow Rat", "You gain {Blue}" + (int)Math.Floor(mirrorEntity.Level / 2.0) + "{/Blue} cold resistance") { Innate = true }.WithSnowRatLogic(mirrorEntity));
                 mirrorEntity.AddQEffect(new QEffect("Cornered Fury", "Foe's are flat-footed for a round if they critically hit you.") { Innate = true }.WithCorneredFuryLogic());
-                mirrorEntity.AddQEffect(new QEffect("Rat Magic", "You can cast it at-will as an innate spell.") { Innate = true });
-                mirrorEntity.WithMirrorEntityRatMagicLogic();
+                mirrorEntity.AddQEffect(new QEffect("Tumbling Trickster", "+1 Circumstance to AC after Tumble Through") { Innate = true });
             });
         }
 
@@ -728,15 +660,78 @@ namespace Dawnsbury.Mods.Feats.Ancestries.Ratfolk
             return corneredFuryEffect;
         }
 
-        private static void WithMirrorEntityRatMagicLogic(this Creature mirrorEntity)
+        private static QEffect WithTumblingTricksterLogic(this QEffect tumblingTricksteryEffect)
         {
-            int cantripLevel = (int)Math.Floor(mirrorEntity.Level / 2.0);
-            if (mirrorEntity.Proficiencies.Get(Trait.Spell) <= Proficiency.Trained)
+            // As you begin striding a tracking effect is added if a tumble through is needed
+            tumblingTricksteryEffect.YouBeginAction = async (QEffect tumblingTrickersEffect, CombatAction action) =>
             {
-                mirrorEntity.Proficiencies.Set(Trait.Spell, Proficiency.Trained);
-            }
-            mirrorEntity.AddSpellcastingSource(SpellcastingKind.Innate, RatfolkTraits.Ratfolk, Ability.Charisma, Trait.Primal);
-            mirrorEntity.Spellcasting!.GetSourceByOrigin(RatfolkTraits.Ratfolk)!.WithAtWillSpell(cantripLevel, SpellId.ElectricArc);
+                Creature? tumbleThroughCreature = null;
+
+                if (action.Name == "Tumble Through" && action.ChosenTargets != null && action.ChosenTargets.ChosenCreature != null)
+                {
+                    tumbleThroughCreature = action.ChosenTargets.ChosenCreature;
+                }
+
+                // Checks that the action is a Stride and that the chosen tile is valid
+                else if (action.ActionId == ActionId.Stride && action.ChosenTargets != null && action.ChosenTargets.ChosenTile != null && !tumblingTrickersEffect.Owner.HasEffect(RatfolkQEIDs.TumblingTrickster))
+                {
+                    // Uses the Pathfinding to determine if the path will go through a creature requiring a Tumble Through
+                    tumbleThroughCreature = await GetTumbleThroughCreature(tumblingTrickersEffect.Owner, action.ChosenTargets.ChosenTile);
+                }
+
+                // If a tumble through is needed from Pathfinding a tracking effect is added that will be checked after movement is complete
+                // The two details we need to remember are the starting tile (Tuple item 1) and the creature tumbled through (Tuple item 2)
+                if (tumbleThroughCreature != null)
+                {
+                    tumblingTrickersEffect.Owner.AddQEffect(new QEffect(ExpirationCondition.EphemeralAtEndOfImmediateAction)
+                    {
+                        Id = RatfolkQEIDs.TumblingTrickster,
+                        Tag = new Tuple<CombatAction, Creature>(action, tumbleThroughCreature)
+                    });
+                }
+            };
+
+            // After a stride is complete the tracking effect placed before striding is checked and a bonus might be set
+            tumblingTricksteryEffect.AfterYouTakeAction = async (QEffect postTumbleThrough, CombatAction action) =>
+            {
+                if (action.ActionId == ActionId.Stride && action.ChosenTargets != null && action.ChosenTargets.ChosenTile != null)
+                {
+                    // The tumbling trickster tracking effect set before striding is gathered and extrapolates the tag named into tumbleDetails. Then the starting tile and the current tile are checked. If they are the same the tumble through failed
+                    QEffect? tumblingEffect = postTumbleThrough.Owner.QEffects.FirstOrDefault(qe => qe.Id == RatfolkQEIDs.TumblingTrickster);
+
+                    if (tumblingEffect != null && tumblingEffect.Tag is Tuple<CombatAction, Creature> tumbleDetails)
+                    {
+                        Creature? creatureForBonus = null;
+                        CombatAction tumbleAction = tumbleDetails.Item1;
+                        if (tumbleAction.Name == "Tumble Through" && tumbleAction.CheckResult >= CheckResult.Success)
+                        {
+                            creatureForBonus = tumbleDetails.Item2;
+                        }
+                        else if (tumbleAction.ActionId == ActionId.Stride && action.ChosenTargets.ChosenTile == postTumbleThrough.Owner.Occupies)
+                        {
+                            creatureForBonus = tumbleDetails.Item2;
+                        }
+                        if (creatureForBonus != null)
+                        {
+                            // A successful tumble through means an effect bonus is added for AC when that creature attacks
+                            postTumbleThrough.Owner.AddQEffect(new QEffect(ExpirationCondition.ExpiresAtStartOfYourTurn)
+                            {
+                                BonusToDefenses = (QEffect bonusToAC, CombatAction? action, Defense defense) =>
+                                {
+                                    if (defense == Defense.AC && action != null && action.Owner != null && action.Owner == creatureForBonus)
+                                    {
+                                        return new Bonus(1, BonusType.Circumstance, "Tumbling Trickster", true);
+                                    }
+
+                                    return null;
+                                }
+                            });
+                        }
+                    }
+                }
+            };
+
+            return tumblingTricksteryEffect;
         }
 
         /// <summary>

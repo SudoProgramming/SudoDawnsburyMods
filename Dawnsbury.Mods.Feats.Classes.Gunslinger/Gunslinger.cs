@@ -39,6 +39,7 @@ using Dawnsbury.Core.Mechanics.Targeting.Targets;
 using Dawnsbury.Core.Mechanics.Treasure;
 using Dawnsbury.Core.Possibilities;
 using Dawnsbury.Core.Roller;
+using Dawnsbury.Core.StatBlocks.Monsters.L15;
 using Dawnsbury.Core.Tiles;
 using Dawnsbury.Display;
 using Dawnsbury.Display.Illustrations;
@@ -100,13 +101,13 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger
             yield return new Feat(GunslingerFeatNames.AdvancedShooterFirearm, "You've dedicated your training to the most complex and weird firearms.", "You gain proficiency with all advanced firearms as if they were martial firearms.", [], null)
                 .WithOnSheet((CalculatedCharacterSheetValues sheet) =>
                 {
-                    sheet.Proficiencies.Autoupgrade([Trait.Martial], [Trait.Advanced, Trait.Crossbow]);
+                    sheet.Proficiencies.Autoupgrade([Trait.Martial], [Trait.Advanced, Trait.Firearm]);
                 });
 
             yield return new Feat(GunslingerFeatNames.AdvancedShooterCrossbow, "You've dedicated your training to the most complex and weird crossbow.", " You gain proficiency with all advanced crossbows as if they were martial crossbows.", [], null)
                 .WithOnSheet((CalculatedCharacterSheetValues sheet) =>
                 {
-                    sheet.Proficiencies.Autoupgrade([Trait.Martial], [Trait.Advanced, Trait.Firearm]);
+                    sheet.Proficiencies.Autoupgrade([Trait.Martial], [Trait.Advanced, Trait.Crossbow]);
                 });
 
             yield return new Feat(GunslingerFeatNames.PistoleroDedicationDeception, "The way of the Pistolero.", "You become trained in Deception.", [GunslingerTraits.PistoleroSkillChoice], null)
@@ -3786,6 +3787,36 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger
 
                     return new ActionPossibility(danceOfThunderAction);
                 };
+            });
+        }
+
+        public static void AddMirrorEntityLogic()
+        {
+            MirrorEntity.RegisterClassTemplate(GunslingerTraits.Gunslinger, MirrorEntity.MirrorEntityBaseStatblock.Rogue, (Creature mirrorEntity) =>
+            {
+                mirrorEntity.WithFeat(GunslingerFeatNames.SingularExpertise);
+                mirrorEntity.WithFeat(GunslingerFeatNames.WayOfThePistolero);
+                mirrorEntity.AddQEffect(new QEffect() { Innate = true }.WithPistolerosPistolersRetortLogic());
+                mirrorEntity.Skills.Set(Skill.Intimidation, 18);
+                mirrorEntity.Skills.Set(Skill.Stealth, 21);
+
+                // 4 Feats
+
+                mirrorEntity.HeldItems.RemoveAll(item => true);
+                mirrorEntity.HeldItems.Add(Core.Mechanics.Treasure.Items.CreateNew(FirearmItemNames.LongAirRepeater)
+                    .WithModificationRune(ItemName.WeaponPotencyRunestone2)
+                    .WithModificationRune(ItemName.GreaterStrikingRunestone)
+                    .WithModificationRune(ItemName.ShockRunestoneGreater)
+                    .WithModificationRune(ItemName.ImpactfulRunestone));
+                mirrorEntity.HeldItems.Add(Core.Mechanics.Treasure.Items.CreateNew(FirearmItemNames.SlidePistol)
+                    .WithModificationRune(ItemName.WeaponPotencyRunestone2)
+                    .WithModificationRune(ItemName.GreaterStrikingRunestone)
+                    .WithModificationRune(ItemName.FlamingRunestoneGreater)
+                    .WithModificationRune(ItemName.NightmareRunestone));
+
+                //mirrorEntity.AddQEffect(new QEffect("Flexible Catfolk", "+1 Circumstance to Escape checks.") { Innate = true }.WithFlexibleCatfolkLogic());
+                //mirrorEntity.AddQEffect(new QEffect("Cat Nap", "Gain Temp HP equal to your level at the start of each encounter.") { Innate = true }.WithCatNapLogic());
+                //mirrorEntity.AddQEffect(new QEffect("Caterwaul {icon:Reaction}", "An ally that would be reduced to 0 HP is instead kept at 1.") { Innate = true }.WithCaterwaulLogic());
             });
         }
 

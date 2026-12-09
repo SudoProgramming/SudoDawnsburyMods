@@ -1,5 +1,6 @@
 ﻿using Dawnsbury.Core.CharacterBuilder.Feats;
 using Dawnsbury.Modding;
+using Dawnsbury.Mods.Feats.Ancestries.Ratfolk.RegisteredComponents;
 using System.Collections.Generic;
 namespace Dawnsbury.Mods.Feats.Ancestries.Catfolk
 {
@@ -15,6 +16,7 @@ namespace Dawnsbury.Mods.Feats.Ancestries.Catfolk
         public static void LoadMod()
         {
             AddFeats(Catfolk.CreateCatfolkFeats());
+            Catfolk.AddMirrorEntityLogic();
         }
 
         /// <summary>

@@ -2444,7 +2444,7 @@ namespace Dawnsbury.Mods.Feats.Classes.Thaumaturge
                 };
                 self.BonusToSkillChecks = (Skill skill, CombatAction action, Creature? target) =>
                 {
-                    if (action.ActionId == ThaumaturgeActionIDs.DivineDisharmony && target != null && target.Spellcasting != null && target.Spellcasting.PrimarySpellcastingSource.SpellcastingTradition == Trait.Divine)
+                    if (action.ActionId == ThaumaturgeActionIDs.DivineDisharmony && target != null && target.Spellcasting != null && target.Spellcasting.PrimarySpellcastingSource != null && target.Spellcasting.PrimarySpellcastingSource.SpellcastingTradition == Trait.Divine)
                     {
                         return new Bonus(2, BonusType.Circumstance, "Divine Disharmony", true);
                     }

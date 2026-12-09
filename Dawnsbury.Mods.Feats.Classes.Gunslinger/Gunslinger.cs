@@ -97,16 +97,16 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger
             // An additional character sheet selection for Perception being rolled for initative
             yield return new Feat(GunslingerFeatNames.GunslingerSniperPerceptionInitiative, "You stay alert and ready for a fight.", "You will roll perception as initiative as normal, and will gain no other benefits from One Shot, One Kill.", [], null);
 
-            yield return new Feat(GunslingerFeatNames.AdvancedShooterFirearm, "You've dedicated your training to the most complex and weird firearms.", "You are a Master in advanced firearms", [], null)
+            yield return new Feat(GunslingerFeatNames.AdvancedShooterFirearm, "You've dedicated your training to the most complex and weird firearms.", "You gain proficiency with all advanced firearms as if they were martial firearms.", [], null)
                 .WithOnSheet((CalculatedCharacterSheetValues sheet) =>
                 {
-                    sheet.Proficiencies.Set([Trait.Firearm, Trait.Advanced], Proficiency.Master);
+                    sheet.Proficiencies.Autoupgrade([Trait.Martial], [Trait.Advanced, Trait.Crossbow]);
                 });
 
-            yield return new Feat(GunslingerFeatNames.AdvancedShooterCrossbow, "You've dedicated your training to the most complex and weird crossbow.", "You are a Master in advanced crossbow", [], null)
+            yield return new Feat(GunslingerFeatNames.AdvancedShooterCrossbow, "You've dedicated your training to the most complex and weird crossbow.", " You gain proficiency with all advanced crossbows as if they were martial crossbows.", [], null)
                 .WithOnSheet((CalculatedCharacterSheetValues sheet) =>
                 {
-                    sheet.Proficiencies.Set([Trait.Crossbow, Trait.Advanced], Proficiency.Master);
+                    sheet.Proficiencies.Autoupgrade([Trait.Martial], [Trait.Advanced, Trait.Firearm]);
                 });
 
             yield return new Feat(GunslingerFeatNames.PistoleroDedicationDeception, "The way of the Pistolero.", "You become trained in Deception.", [GunslingerTraits.PistoleroSkillChoice], null)
@@ -338,7 +338,7 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger
             yield return phalanxBreaker;
 
             // Creates and adds the logic for the Advanced Shooter class feat
-            TrueFeat advancedShooter = new TrueFeat(GunslingerFeatNames.AdvancedShooter, 6, "You've dedicated your training to the most complex and weird weapons of your favorite group.", "Choose firearms or crossbows. You become a Master with all advanced weapons of your choice.", [GunslingerTraits.Gunslinger]);
+            TrueFeat advancedShooter = new TrueFeat(GunslingerFeatNames.AdvancedShooter, 6, "You've dedicated your training to the most complex and weird weapons of your favorite group.", "Choose firearms or crossbows. You gain proficiency with all advanced firearms as if they were martial firearms or with all advanced crossbows as if they were martial crossbows.", [GunslingerTraits.Gunslinger]);
             AddAdvancedShooterLogic(advancedShooter);
             yield return advancedShooter;
 
@@ -483,22 +483,26 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger
             Feat drifterDedication = new Feat(GunslingerFeatNames.WayOfTheDrifterDedication, "The way of the Drifter.", "You become trained in Acrobatics.", [], null)
                 .WithOnSheet((CalculatedCharacterSheetValues sheet) =>
                 {
+                    sheet.AddFeatForPurposesOfPrerequisitesOnly(GunslingerFeatNames.WayOfTheDrifter);
                     sheet.TrainInThisOrSubstitute(Skill.Acrobatics);
                 });
             Feat pistoleroDedication = new Feat(GunslingerFeatNames.WayOfThePistoleroDedication, "The way of the Pistolero.", "You become trained in Deception.", [], null)
                 .WithOnSheet((CalculatedCharacterSheetValues sheet) =>
                 {
+                    sheet.AddFeatForPurposesOfPrerequisitesOnly(GunslingerFeatNames.WayOfThePistolero);
                     sheet.TrainInThisOrSubstitute(Skill.Deception);
                     sheet.AddSelectionOptionRightNow(new SingleFeatSelectionOption("PistoleroDedicationSkill", "Pistolero Skill Choice", -1, (Feat ft) => ft.HasTrait(GunslingerTraits.PistoleroSkillChoice)));
                 });
             Feat sniperDedication = new Feat(GunslingerFeatNames.WayOfTheSniperDedication, "The way of the Sniper.", "You become trained in Stealth.", [], null)
                 .WithOnSheet((CalculatedCharacterSheetValues sheet) =>
                 {
+                    sheet.AddFeatForPurposesOfPrerequisitesOnly(GunslingerFeatNames.WayOfTheSniper);
                     sheet.TrainInThisOrSubstitute(Skill.Stealth);
                 });
             Feat vanguardDedication = new Feat(GunslingerFeatNames.WayOfTheVanguardDedication, "The way of the Vanguard.", "You become trained in Athletics.", [], null)
                 .WithOnSheet((CalculatedCharacterSheetValues sheet) =>
                 {
+                    sheet.AddFeatForPurposesOfPrerequisitesOnly(GunslingerFeatNames.WayOfTheVanguard);
                     sheet.TrainInThisOrSubstitute(Skill.Athletics);
                 });
 

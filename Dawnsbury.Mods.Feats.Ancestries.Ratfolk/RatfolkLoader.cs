@@ -16,6 +16,7 @@ namespace Dawnsbury.Mods.Feats.Ancestries.Ratfolk
         public static void LoadMod()
         {
             AddFeats(Ratfolk.CreateRatfolkFeats());
+            Ratfolk.AddMirrorEntityLogic();
         }
 
         /// <summary>

@@ -1,4 +1,10 @@
-﻿using Dawnsbury.Auxiliary;
+﻿using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
+using Dawnsbury.Auxiliary;
 using Dawnsbury.Core;
 using Dawnsbury.Core.Animations.Movement;
 using Dawnsbury.Core.CharacterBuilder.AbilityScores;
@@ -20,15 +26,10 @@ using Dawnsbury.Core.Mechanics.Targeting;
 using Dawnsbury.Core.Mechanics.Treasure;
 using Dawnsbury.Core.Possibilities;
 using Dawnsbury.Core.Roller;
+using Dawnsbury.Core.StatBlocks.Monsters.L15;
 using Dawnsbury.Core.Tiles;
 using Dawnsbury.Modding;
 using Dawnsbury.Mods.Feats.Ancestries.Ratfolk.RegisteredComponents;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Reflection;
-using System.Runtime.CompilerServices;
-using System.Threading.Tasks;
 using static Dawnsbury.Core.CharacterBuilder.FeatsDb.TrueFeatDb.BarbarianFeatsDb.AnimalInstinctFeat;
 using static Dawnsbury.Delegates;
 
@@ -67,7 +68,7 @@ namespace Dawnsbury.Mods.Feats.Ancestries.Ratfolk
             yield return shadowRatFeat;
 
             // Creates and adds the logic for the Snow Rat heritage
-            HeritageSelectionFeat snowRatFeat = new HeritageSelectionFeat(RatfolkFeatNames.SnowRat, "You have a thicker coat and bulkier frame to defend against the cold.", "You gain you cold resistance equal to half your level (minimum 1).");
+            HeritageSelectionFeat snowRatFeat = new HeritageSelectionFeat(RatfolkFeatNames.SnowRat, "You have a thicker coat and bulkier frame to defend against the cold.", "You gain cold resistance equal to half your level (minimum 1).");
             AddSnowRatLogic(snowRatFeat);
             yield return snowRatFeat;
 
@@ -297,8 +298,7 @@ namespace Dawnsbury.Mods.Feats.Ancestries.Ratfolk
             // Adds a permanent effect to gain half level cold resistance
             snowRat.WithPermanentQEffect("Cold Resistance", delegate (QEffect self)
             {
-                int resistence = Math.Max((self.Owner.Level / 2), 1);
-                self.Owner.WeaknessAndResistance.AddResistance(DamageKind.Cold, resistence);
+                self.WithSnowRatLogic();
             });
         }
 
@@ -469,26 +469,7 @@ namespace Dawnsbury.Mods.Feats.Ancestries.Ratfolk
         {
             corneredFuryFeat.WithPermanentQEffect("Foe's are flat-footed for a round if they critically hit you.", delegate (QEffect self)
             {
-                self.AfterYouTakeDamage = async (QEffect qeffect, int amount, DamageKind kind, CombatAction? action, bool critical) =>
-                {
-                    if (action != null && action.HasTrait(Trait.Attack) && action.CheckResult == CheckResult.CriticalSuccess)
-                    {
-                        QEffect flatFooted = QEffect.FlatFooted("Cornered Fury");
-                        flatFooted.IsFlatFootedTo = (QEffect qf, Creature? attacker, CombatAction? power) =>
-                        {
-                            if (attacker != null && attacker == qeffect.Owner)
-                            {
-                                return "Cornered Fury";
-                            }
-
-                            return null;
-                        };
-                        flatFooted.Name += " (Cornered Fury)";
-                        flatFooted.Description = $"You have a -2 circumstance penalty to AC against {qeffect.Owner.Name} until the start of your next turn.";
-                        flatFooted.ExpiresAt = ExpirationCondition.ExpiresAtStartOfYourTurn;
-                        action.Owner.AddQEffect(flatFooted);
-                    }
-                };
+                self.WithCorneredFuryLogic();
             });
         }
 
@@ -694,6 +675,68 @@ namespace Dawnsbury.Mods.Feats.Ancestries.Ratfolk
             {
                 self.Id = QEffectId.SwiftSneak;
             });
+        }
+
+        public static void AddMirrorEntityLogic()
+        {
+            MirrorEntity.RegisterAncestryTemplate(RatfolkTraits.Ratfolk, (Creature mirrorEntity) =>
+            {
+                mirrorEntity.AddQEffect(MirrorEntity.AncestryDefenseBonus(Defense.Reflex));
+                mirrorEntity.AddQEffect(new QEffect("Snow Rat", "You gain {Blue}" + (int)Math.Floor(mirrorEntity.Level / 2.0) + "{/Blue} cold resistance") { Innate = true }.WithSnowRatLogic(mirrorEntity));
+                mirrorEntity.AddQEffect(new QEffect("Cornered Fury", "Foe's are flat-footed for a round if they critically hit you.") { Innate = true }.WithCorneredFuryLogic());
+                mirrorEntity.AddQEffect(new QEffect("Rat Magic", "You can cast it at-will as an innate spell.") { Innate = true });
+                mirrorEntity.WithMirrorEntityRatMagicLogic();
+            });
+        }
+
+        private static QEffect WithSnowRatLogic(this QEffect snowRatEffect, Creature? creature = null)
+        {
+            if (creature == null)
+            {
+                creature = snowRatEffect.Owner;
+            }
+
+            int resistence = Math.Max((creature.Level / 2), 1);
+            creature.WeaknessAndResistance.AddResistance(DamageKind.Cold, resistence);
+
+            return snowRatEffect;
+        }
+
+        private static QEffect WithCorneredFuryLogic(this QEffect corneredFuryEffect)
+        {
+            corneredFuryEffect.AfterYouTakeDamage = async (QEffect qeffect, int amount, DamageKind kind, CombatAction? action, bool critical) =>
+            {
+                if (action != null && action.HasTrait(Trait.Attack) && action.CheckResult == CheckResult.CriticalSuccess)
+                {
+                    QEffect flatFooted = QEffect.FlatFooted("Cornered Fury");
+                    flatFooted.IsFlatFootedTo = (QEffect qf, Creature? attacker, CombatAction? power) =>
+                    {
+                        if (attacker != null && attacker == qeffect.Owner)
+                        {
+                            return "Cornered Fury";
+                        }
+
+                        return null;
+                    };
+                    flatFooted.Name += " (Cornered Fury)";
+                    flatFooted.Description = $"You have a -2 circumstance penalty to AC against {qeffect.Owner.Name} until the start of your next turn.";
+                    flatFooted.ExpiresAt = ExpirationCondition.ExpiresAtStartOfYourTurn;
+                    action.Owner.AddQEffect(flatFooted);
+                }
+            };
+
+            return corneredFuryEffect;
+        }
+
+        private static void WithMirrorEntityRatMagicLogic(this Creature mirrorEntity)
+        {
+            int cantripLevel = (int)Math.Floor(mirrorEntity.Level / 2.0);
+            if (mirrorEntity.Proficiencies.Get(Trait.Spell) <= Proficiency.Trained)
+            {
+                mirrorEntity.Proficiencies.Set(Trait.Spell, Proficiency.Trained);
+            }
+            mirrorEntity.AddSpellcastingSource(SpellcastingKind.Innate, RatfolkTraits.Ratfolk, Ability.Charisma, Trait.Primal);
+            mirrorEntity.Spellcasting!.GetSourceByOrigin(RatfolkTraits.Ratfolk)!.WithAtWillSpell(cantripLevel, SpellId.ElectricArc);
         }
 
         /// <summary>

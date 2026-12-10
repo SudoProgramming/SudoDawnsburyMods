@@ -19,6 +19,7 @@ namespace Dawnsbury.Mods.Feats.Classes.Thaumaturge
         {
             AddFeats(Thaumaturge.CreateThaumaturgeFeats());
             LoadImplements();
+            Thaumaturge.AddMirrorEntityLogic();
             //AllFeats.All.ForEach(Thaumaturge.PatchFeat);
         }
 

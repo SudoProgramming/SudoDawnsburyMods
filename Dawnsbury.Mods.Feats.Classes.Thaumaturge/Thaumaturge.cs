@@ -24,6 +24,7 @@ using Dawnsbury.Core.Coroutines.Options.Reactive;
 using Dawnsbury.Core.Coroutines.Requests;
 using Dawnsbury.Core.Creatures;
 using Dawnsbury.Core.Creatures.Parts;
+using Dawnsbury.Core.Intelligence;
 using Dawnsbury.Core.Mechanics;
 using Dawnsbury.Core.Mechanics.Core;
 using Dawnsbury.Core.Mechanics.Damage;
@@ -35,6 +36,7 @@ using Dawnsbury.Core.Mechanics.Targeting.Targets;
 using Dawnsbury.Core.Mechanics.Treasure;
 using Dawnsbury.Core.Possibilities;
 using Dawnsbury.Core.Roller;
+using Dawnsbury.Core.StatBlocks.Monsters.L15;
 using Dawnsbury.Core.Tiles;
 using Dawnsbury.Display;
 using Dawnsbury.Display.Illustrations;
@@ -534,7 +536,24 @@ namespace Dawnsbury.Mods.Feats.Classes.Thaumaturge
                 {
                     if (ThaumaturgeUtilities.IsCreatureHoldingAnyImplement(self.Owner))
                     {
-                        return new ActionPossibility(ThaumaturgeUtilities.CreateExploitVulnerabilityAction(exploitVulnerabilityEffect.Owner, useGlimpse));
+                        return new ActionPossibility(ThaumaturgeUtilities.CreateExploitVulnerabilityAction(exploitVulnerabilityEffect.Owner, useGlimpse).WithGoodnessAgainstEnemy((Target target, Creature attacker, Creature defender) =>
+                        {
+                            ExploitEffect? exploitEffect = (ExploitEffect?)attacker.QEffects.FirstOrDefault(qe => qe is ExploitEffect);
+                            if (exploitEffect != null)
+                            {
+                                return AIConstants.NEVER;
+                            }
+                            else if (attacker.Actions.ActionHistoryThisTurn.Count != 0)
+                            {
+                                return AIConstants.NEVER;
+                            }
+                            else if (defender.HasEffect(ThaumaturgeQEIDs.ExploitVulnerabilityTarget))
+                            {
+                                return AIConstants.NEVER;
+                            }
+
+                            return AIConstants.EXTREMELY_PREFERRED + defender.MaxHP;
+                        }));
                     }
 
                     return null;
@@ -556,28 +575,61 @@ namespace Dawnsbury.Mods.Feats.Classes.Thaumaturge
                     {
                         Creature owner = intensifyVulnerabilityEffect.Owner;
                         SubmenuPossibility intensifyVulnerabilityMenu = new SubmenuPossibility(ThaumaturgeModdedIllustrations.ExploitVulnerability, "Intensify Vulnerability");
-                        if (ThaumaturgeUtilities.IsCreatureHoldingAnyImplement(self.Owner) && owner.PersistentCharacterSheet != null)
+                        if (ThaumaturgeUtilities.IsCreatureHoldingAnyImplement(self.Owner))
                         {
-                            List<CombatAction> implementIntensifyVulnerabilityActions = new List<CombatAction>();
-                            FeatName[] implementFeats = owner.PersistentCharacterSheet.Calculated.AllFeatNames.Where(featName => ThaumaturgeFeatNames.ImplementFeatNames.ToList().Contains(featName)).ToArray();
-                            foreach (FeatName implementFeat in implementFeats)
+                            if (owner.CreatureId == CreatureId.MirrorEntity || owner.PersistentCharacterSheet != null)
                             {
-                                CombatAction? intensifyVulnerabilityAction = GetIntensifyVulnerabilityActionForImplement(owner, implementFeat);
-                                if (intensifyVulnerabilityAction != null)
-                                {
-                                    implementIntensifyVulnerabilityActions.Add(intensifyVulnerabilityAction);
-                                }
-                            }
+                                List<CombatAction> implementIntensifyVulnerabilityActions = new List<CombatAction>();
 
-                            if (implementIntensifyVulnerabilityActions.Count > 0)
-                            {
-                                PossibilitySection implementIntensifyVulnerabilitySection = new PossibilitySection("Implements");
-                                foreach (CombatAction action in implementIntensifyVulnerabilityActions)
+                                FeatName[] implementFeats = [];
+                                if (owner.CreatureId == CreatureId.MirrorEntity)
                                 {
-                                    implementIntensifyVulnerabilitySection.AddPossibility(new ActionPossibility(action));
+                                    implementFeats = [ThaumaturgeFeatNames.WeaponImplement, ThaumaturgeFeatNames.ChaliceImplement];
+                                }
+                                else
+                                {
+                                    implementFeats = owner.PersistentCharacterSheet!.Calculated.AllFeatNames.Where(featName => ThaumaturgeFeatNames.ImplementFeatNames.ToList().Contains(featName)).ToArray();
                                 }
 
-                                intensifyVulnerabilityMenu.Subsections.Add(implementIntensifyVulnerabilitySection);
+                                foreach (FeatName implementFeat in implementFeats)
+                                {
+                                    CombatAction? intensifyVulnerabilityAction = GetIntensifyVulnerabilityActionForImplement(owner, implementFeat);
+                                    if (intensifyVulnerabilityAction != null)
+                                    {
+                                        intensifyVulnerabilityAction.WithGoodness((Target target, Creature attacker, Creature defender) =>
+                                        {
+                                            ExploitEffect? exploitEffect = (ExploitEffect?)attacker.QEffects.FirstOrDefault(qe => qe is ExploitEffect);
+                                            if (exploitEffect != null && attacker.Actions.ActionHistoryThisTurn.Count == 0)
+                                            {
+                                                if (implementFeat == ThaumaturgeFeatNames.WeaponImplement)
+                                                {
+                                                    return AIConstants.EXTREMELY_PREFERRED;
+                                                }
+                                                else if (implementFeat == ThaumaturgeFeatNames.ChaliceImplement)
+                                                {
+                                                    if ((defender.HP / defender.MaxHP) <= .3f)
+                                                    {
+                                                        return AIConstants.ALWAYS;
+                                                    }
+                                                }
+                                            }
+
+                                            return AIConstants.NEVER;
+                                        });
+                                        implementIntensifyVulnerabilityActions.Add(intensifyVulnerabilityAction);
+                                    }
+                                }
+
+                                if (implementIntensifyVulnerabilityActions.Count > 0)
+                                {
+                                    PossibilitySection implementIntensifyVulnerabilitySection = new PossibilitySection("Implements");
+                                    foreach (CombatAction action in implementIntensifyVulnerabilityActions)
+                                    {
+                                        implementIntensifyVulnerabilitySection.AddPossibility(new ActionPossibility(action));
+                                    }
+
+                                    intensifyVulnerabilityMenu.Subsections.Add(implementIntensifyVulnerabilitySection);
+                                }
                             }
                         }
 
@@ -843,7 +895,7 @@ namespace Dawnsbury.Mods.Feats.Classes.Thaumaturge
                                 List<Trait> chaliceTraits = [Trait.Magical, Trait.Manipulate, Trait.Necromancy, Trait.Basic, ThaumaturgeTraits.Thaumaturge];
 
                                 bool holdingChalice = ThaumaturgeUtilities.AnyHeldImplementsMatchID(Enums.ImplementIDs.Chalice, self);
-                                bool hasAdeptChalice = self.HasFeat(ThaumaturgeFeatNames.ChaliceAdept);
+                                bool hasAdeptChalice = self.CreatureId == CreatureId.MirrorEntity || self.HasFeat(ThaumaturgeFeatNames.ChaliceAdept);
                                 int additionalSipTempHP = (self.HasEffect(ThaumaturgeQEIDs.ChaliceIntensified)) ? ((int)Math.Floor(self.Level / 2.0)) : 0;
                                 CombatAction sipAction = new CombatAction(self, chaliceIllustrationName, "Sip", chaliceTraits.ToArray(), (holdingChalice ? string.Empty : "{b}{Red}Swap to Chalice{/Red}{/b}\n\n") + string.Format(ImplementDetails.ChaliceInitiateBenefitSipUnformattedText, (2 + ((int)Math.Floor(self.Level / 2.0))) + additionalSipTempHP) + (hasAdeptChalice ? "\n\nIf the target has taken critical Piercing or Slashing damage or taken persistent damage within 30 feet of you since their last turn, you instead give {Blue}" + (2 + self.Abilities.Charisma + self.Level + additionalSipTempHP) + "{/Blue} temporary HP." : string.Empty), Target.AdjacentCreatureOrSelf()
                                     .WithAdditionalConditionOnTargetCreature((Creature user, Creature target) =>
@@ -859,6 +911,19 @@ namespace Dawnsbury.Mods.Feats.Classes.Thaumaturge
                                         return Usability.Usable;
                                     }));
                                 sipAction.WithActionCost(1);
+                                sipAction.WithGoodness((Target target, Creature user, Creature sipper) =>
+                                {
+                                    if (user.Actions.ActionHistoryThisTurn.Count > 1)
+                                    {
+                                        return AIConstants.NEVER;
+                                    }
+                                    else if (sipper.TemporaryHP > 0)
+                                    {
+                                        return AIConstants.NEVER;
+                                    }
+
+                                    return (sipper.HasEffect(ThaumaturgeQEIDs.AdeptChaliceBuff)) ? 2 + user.Abilities.Charisma + user.Level : 2 + (int)(Math.Floor(user.Level / 2.0)) + additionalSipTempHP;
+                                });
                                 sipAction.WithEffectOnChosenTargets(async delegate (Creature user, ChosenTargets targets)
                                 {
                                     if (await ThaumaturgeUtilities.HeldImplementOrSwap(Enums.ImplementIDs.Chalice, user, " to sip from the Chalice"))
@@ -900,6 +965,15 @@ namespace Dawnsbury.Mods.Feats.Classes.Thaumaturge
                                         return Usability.Usable;
                                     }));
                                 drainAction.WithActionCost(1);
+                                drainAction.WithGoodness((Target target, Creature user, Creature drinker) =>
+                                {
+                                    if (user.Actions.ActionHistoryThisTurn.Count != 0)
+                                    {
+                                        return AIConstants.NEVER;
+                                    }
+
+                                    return Math.Min(drinker.MaxHP - drinker.HP, (drinker.HasEffect(ThaumaturgeQEIDs.AdeptChaliceBuff)) ? 5 * user.Level : 3 * user.Level + additionalDrainHealing);
+                                });
                                 drainAction.WithEffectOnChosenTargets(async delegate (Creature user, ChosenTargets targets)
                                 {
                                     if (await ThaumaturgeUtilities.HeldImplementOrSwap(Enums.ImplementIDs.Chalice, user, " to drain the Chalice"))
@@ -2936,6 +3010,20 @@ namespace Dawnsbury.Mods.Feats.Classes.Thaumaturge
                         .WithActionId(ThaumaturgeActionIDs.TwinWeakness)
                         .WithName("Twin Weakness");
                     twinWeaknessAction.WithDescription(StrikeRules.CreateBasicStrikeDescription2(twinWeaknessAction.StrikeModifiers, additionalAttackRollText: "On any attack roll result but a critical failure, you also press your implement against the creature, automatically dealing the additional damage from Exploit Vulnerability. This is in addition to any damage from your Strike, including the weakness the Strike applies from Exploit Vulnerability. This counts as two attacks when calculating your multiple attack penalty."));
+                    twinWeaknessAction.WithGoodnessAgainstEnemy((Target target, Creature attacker, Creature defender) =>
+                    {
+                        ExploitEffect? exploitEffect = (ExploitEffect?)attacker.QEffects.FirstOrDefault(qEffect => qEffect is ExploitEffect expEffect && expEffect.Target == defender);
+                        if (exploitEffect == null)
+                        {
+                            return AIConstants.NEVER;
+                        }
+                        else if (exploitEffect.Target != defender)
+                        {
+                            return AIConstants.NEVER;
+                        }
+
+                        return attacker.AI.DealDamage(defender, (twinWeaknessAction.StrikeModifiers.CalculatedTrueDamageFormula?.ExpectedValueMinimumOne ?? 0) + exploitEffect.ExploitedWeakness.Value, target.OwnerAction);
+                    });
                     twinWeaknessAction.StrikeModifiers.OnEachTarget = async (Creature attacker, Creature defender, CheckResult result) =>
                     {
                         attacker.Actions.AttackedThisManyTimesThisTurn++;
@@ -3196,6 +3284,35 @@ namespace Dawnsbury.Mods.Feats.Classes.Thaumaturge
                         });
                     }
                 };
+            });
+        }
+
+        public static void AddMirrorEntityLogic()
+        {
+            MirrorEntity.RegisterClassTemplate(ThaumaturgeTraits.Thaumaturge, MirrorEntity.MirrorEntityBaseStatblock.Rogue, (Creature mirrorEntity) =>
+            {
+                mirrorEntity.WithFeat(ThaumaturgeFeatNames.ExploitVulnerability);
+                mirrorEntity.WithFeat(ThaumaturgeFeatNames.ImplementsEmpowerment);
+                mirrorEntity.WithFeat(ThaumaturgeFeatNames.IntensifyVulnerability);
+
+                mirrorEntity.WithFeat(ThaumaturgeFeatNames.WeaponImplement);
+                mirrorEntity.WithFeat(ThaumaturgeFeatNames.WeaponAdept);
+                mirrorEntity.WithFeat(ThaumaturgeFeatNames.ChaliceImplement);
+                mirrorEntity.WithFeat(ThaumaturgeFeatNames.ChaliceAdept);
+
+                mirrorEntity.WithFeat(ThaumaturgeFeatNames.EsotericWarden);
+                mirrorEntity.WithFeat(ThaumaturgeFeatNames.TwinWeakness);
+                mirrorEntity.WithFeat(ThaumaturgeFeatNames.EsotericReflexes);
+                mirrorEntity.WithFeat(ThaumaturgeFeatNames.SharedWarding);
+
+                mirrorEntity.HeldItems.RemoveAll(item => true);
+                mirrorEntity.HeldItems.Add(Items.CreateNew(ItemName.Rapier)
+                    .WithModificationRune(ItemName.WeaponPotencyRunestone2)
+                    .WithModificationRune(ItemName.GreaterStrikingRunestone)
+                    .WithModificationRune(ItemName.FrostRunestoneGreater)
+                    .WithModificationRune(ItemName.RootingRunestoneGreater)
+                    .WithModificationRune(ThaumaturgeItemNames.WeaponImplementChoice));
+                mirrorEntity.HeldItems.Add(Items.CreateNew(ThaumaturgeItemNames.Chalice));
             });
         }
 

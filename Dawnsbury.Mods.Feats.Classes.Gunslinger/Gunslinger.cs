@@ -656,6 +656,15 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger
                         coverFireAction.StrikeModifiers = basicStrike.StrikeModifiers;
                         coverFireAction.WithActionCost(1);
                         coverFireAction.Item = item;
+                        coverFireAction.WithGoodnessAgainstEnemy((Target target, Creature attacker, Creature defender) =>
+                        {
+                            if (attacker.Actions.AttackedThisManyTimesThisTurn == 0 && attacker.DistanceTo(defender) >= 6 && defender.HeldItems.Any(item => item.HasTrait(Trait.Ranged)))
+                            {
+                                return attacker.Level * 4f;
+                            }
+
+                            return AIConstants.NEVER;
+                        });
                         coverFireAction.WithEffectOnChosenTargets(async delegate (Creature attacker, ChosenTargets targets)
                         {
                             // Adds the once per round restriction to the attacker
@@ -687,7 +696,7 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger
 
                                 // Determines the logic for all non-human controlled creatures when Cover Fire targets them
                                 bool shouldDodge = true;
-                                if (!target.OwningFaction.IsPlayer)
+                                if (!target.OwningFaction.IsControlledByHumanUser)
                                 {
                                     if (cover <= 0 && target.WieldsItem(Trait.Ranged))
                                     {
@@ -700,19 +709,18 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger
                                     }
 
                                 }
-
-                                // Prompts the user for which effect they would like if the creature is human controlled
                                 else
                                 {
-                                    shouldDodge = await target.Battle.AskForConfirmation(self.Owner, IllustrationName.QuestionMark, "Duck to gain +" + (cover > 0 ? "4" : "2") + " circumstance bonus to AC against the attack, along with a -2 circumstance penalty to ranged attack rolls until the end of your next turn?", "Duck");
+                                    shouldDodge = await target.Battle.AskForConfirmation(target, IllustrationName.QuestionMark, "Duck to gain +" + (cover > 0 ? "4" : "2") + " circumstance bonus to AC against the attack, along with a -2 circumstance penalty to ranged attack rolls until the end of your next turn?", "Duck");
                                 }
 
                                 // If Dodging is selected AC bonus and the ranged penalty is applied
                                 if (shouldDodge)
                                 {
                                     target.AddQEffect(acBonus);
-                                    target.AddQEffect(new QEffect(ExpirationCondition.ExpiresAtEndOfSourcesTurn)
+                                    target.AddQEffect(new QEffect("Cover Fired (Ducked)", "-2 circumstance penalty to ranged attack rolls until the end of your next turn", IllustrationName.ExclamationMark)
                                     {
+                                        ExpiresAt = ExpirationCondition.ExpiresAtEndOfYourTurn,
                                         BonusToAttackRolls = (QEffect penalty, CombatAction action, Creature? defender) =>
                                         {
                                             if (basicStrike.HasTrait(Trait.Ranged))
@@ -725,7 +733,7 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger
                                     });
                                 }
 
-                                // Is dodging is not chosen the attack bonus is applied
+                                // If dodging is not chosen the attack bonus is applied
                                 else
                                 {
                                     attacker.AddQEffect(attackRollBonus);
@@ -1150,6 +1158,7 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger
                 {
                     if (action.Owner != null && action.Owner.Occupies != null && hitTheDirtEffect.Owner != null && hitTheDirtEffect.Owner.HasLineOfEffectTo(action.Owner.Occupies) < CoverKind.Blocked && action.Owner.VisibleToHumanPlayer && action.HasTrait(Trait.Ranged) && await hitTheDirtEffect.Owner.Battle.AskToUseReaction(hitTheDirtEffect.Owner, "Use reaction to gain +2 circumstance bonus to AC for this attack then leap and fall prone?"))
                     {
+                        hitTheDirtEffect.Owner.Overhead("hit the dirt", Color.Lime, hitTheDirtEffect.Owner.Name + " used hit the dirt as a reaction.");
                         hitTheDirtEffect.Owner.AddQEffect(new QEffect(ExpirationCondition.ExpiresAtEndOfAnyTurn)
                         {
                             Id = GunslingerQEIDs.HitTheDirt,
@@ -2025,11 +2034,27 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger
 
                     CombatAction CreateChallengeAction(string actionName, Trait skill)
                     {
+                        Skill skillToUse = (skill == Trait.Deception) ? Skill.Intimidation : Skill.Deception;
+
                         return new CombatAction(pistolerosChallengeEffect.Owner, IllustrationName.GenericCombatManeuver, actionName, [Trait.Auditory, Trait.Flourish, Trait.Linguistic, Trait.Mental], "Make a " + actionName + " check against a creature within 30 feet against their Will DC. The target will be immune to this for the rest of the encounter. If you succeed, they are your challenged foe, and you can only have 1 challenged foe at a time.\n\n{b}Success{/b} You and the target gain a +2 status bonus to damage rolls with Strikes against each other. If you are a master " + actionName + ", the bonus increases to +3, and if you're legendary it is instead +4.\n{b}Critical Failure{/b} You become frightened 1 and can't use this again for 1 minute.", Target.Ranged(30))
                         .WithActionCost(1)
                         .WithActionId(GunslingerActionIDs.PistolerosChallenge)
+                        .WithActiveRollSpecification(new ActiveRollSpecification(TaggedChecks.SkillCheck(skillToUse), Checks.DefenseDC(Defense.Will)))
                         .WithEffectOnEachTarget(async delegate (CombatAction challenge, Creature attacker, Creature defender, CheckResult result)
                         {
+                            defender.AddQEffect(new QEffect()
+                            {
+                                PreventTargetingBy = (CombatAction action) =>
+                                {
+                                    if (action.ActionId == GunslingerActionIDs.PistolerosChallenge)
+                                    {
+                                        return "Immune for the day.";
+                                    }
+
+                                    return null;
+                                }
+                            });
+
                             if (result >= CheckResult.Success)
                             {
                                 QEffect createPistolerosChallenge(Creature foe, int additionalBonus = 0)
@@ -2126,8 +2151,8 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger
                         });
                     }
 
-                    challengeSection.AddPossibility(new ActionPossibility(CreateChallengeAction("Deception", Trait.Deception)));
-                    challengeSection.AddPossibility(new ActionPossibility(CreateChallengeAction("Intimidation", Trait.Intimidation)));
+                    challengeSection.AddPossibility(new ActionPossibility(CreateChallengeAction("Pistolero's Challenge (Deception)", Trait.Deception).WithPistolerosChallengeGoodness(Skill.Deception)));
+                    challengeSection.AddPossibility(new ActionPossibility(CreateChallengeAction("Pistolero's Challenge (Intimidation)", Trait.Intimidation).WithPistolerosChallengeGoodness(Skill.Intimidation)));
                     SubmenuPossibility pistolerosChallengeMenu = new SubmenuPossibility(IllustrationName.GenericCombatManeuver, "Pistolero's Challenge");
                     pistolerosChallengeMenu.Subsections.Add(challengeSection);
                     return pistolerosChallengeMenu;
@@ -3801,6 +3826,10 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger
                 mirrorEntity.Skills.Set(Skill.Stealth, 21);
 
                 // 4 Feats
+                mirrorEntity.WithFeat(GunslingerFeatNames.PairedShots);
+                mirrorEntity.WithFeat(GunslingerFeatNames.CoverFire);
+                mirrorEntity.WithFeat(GunslingerFeatNames.PistolerosChallenge);
+                mirrorEntity.WithFeat(GunslingerFeatNames.HitTheDirt);
 
                 mirrorEntity.HeldItems.RemoveAll(item => true);
                 mirrorEntity.HeldItems.Add(Core.Mechanics.Treasure.Items.CreateNew(FirearmItemNames.LongAirRepeater)
@@ -3813,10 +3842,41 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger
                     .WithModificationRune(ItemName.GreaterStrikingRunestone)
                     .WithModificationRune(ItemName.FlamingRunestoneGreater)
                     .WithModificationRune(ItemName.NightmareRunestone));
+            });
+        }
 
-                //mirrorEntity.AddQEffect(new QEffect("Flexible Catfolk", "+1 Circumstance to Escape checks.") { Innate = true }.WithFlexibleCatfolkLogic());
-                //mirrorEntity.AddQEffect(new QEffect("Cat Nap", "Gain Temp HP equal to your level at the start of each encounter.") { Innate = true }.WithCatNapLogic());
-                //mirrorEntity.AddQEffect(new QEffect("Caterwaul {icon:Reaction}", "An ally that would be reduced to 0 HP is instead kept at 1.") { Innate = true }.WithCaterwaulLogic());
+        private static CombatAction WithPistolerosChallengeGoodness(this CombatAction pistolerosChallenge, Skill skill)
+        {
+            Creature owner = pistolerosChallenge.Owner;
+
+            float goodness = AIConstants.NEVER;
+
+            switch (skill)
+            {
+                case Skill.Deception:
+                    if (owner.Skills.Get(skill) > owner.Skills.Get(Skill.Intimidation))
+                    {
+                        goodness = AIConstants.ALWAYS;
+                    }
+                    break;
+                case Skill.Intimidation:
+                    if (owner.Skills.Get(skill) > owner.Skills.Get(Skill.Deception))
+                    {
+                        goodness = AIConstants.ALWAYS;
+                    }
+                    break;
+                default:
+                    break;
+            }
+
+            return pistolerosChallenge.WithGoodnessAgainstEnemy((Target target, Creature attacker, Creature defender) =>
+            {
+                if (attacker.HasEffect(GunslingerQEIDs.PistolerosChallenge) || !defender.HasTrait(GunslingerTraits.Gunslinger))
+                {
+                    return AIConstants.NEVER;
+                }
+
+                return goodness;
             });
         }
 
@@ -3987,7 +4047,11 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger
                         target.AddQEffect(QEffect.Prone());
                     }
                 }
-            });
+            })
+                .WithGoodnessAgainstEnemy((Target target, Creature attacker, Creature defender) =>
+                {
+                    return attacker.Level * 3.5f;
+                });
 
             // Checks if the item needs to be reloaded
             ((CreatureTarget)doubleShootingAction.Target).WithAdditionalConditionOnTargetCreature((Creature attacker, Creature defender) =>

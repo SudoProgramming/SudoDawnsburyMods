@@ -13,7 +13,7 @@ namespace Dawnsbury.Mods.Items.Firearms
         [DawnsburyDaysModMainMethod]
         public static void LoadMod()
         {
-            Firearms.RegisterItems();
+            Firearms.LoadItems();
             Firearms.SetupTraitLogic();
         }
     }

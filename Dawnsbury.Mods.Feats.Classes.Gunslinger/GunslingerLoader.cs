@@ -18,6 +18,7 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger
         {
             AddFeats(Gunslinger.CreateGunslingerFeats());
             AllFeats.All.ForEach(Gunslinger.PatchFeat);
+            Gunslinger.AddMirrorEntityLogic();
         }
 
         /// <summary>

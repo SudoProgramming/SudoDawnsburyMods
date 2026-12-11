@@ -450,6 +450,20 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger.Ways
                                     {
                                         await FirearmUtilities.AwaitReloadItem(owner, item);
                                     });
+                                    demoralizeAction.WithGoodnessAgainstEnemy((Target target, Creature attacker, Creature defender) =>
+                                    {
+                                        if (FirearmUtilities.IsItemLoaded(item))
+                                        {
+                                            return AIConstants.NEVER;
+                                        }
+                                        
+                                        if (attacker.AI.IsTargetNotWorthwhileToFrightened(defender))
+                                        {
+                                            return AIConstants.NEVER;
+                                        }
+
+                                        return AIConstants.EXTREMELY_PREFERRED + 1;
+                                    });
 
                                     // Checks if the item needs to be reloaded
                                     ((CreatureTarget)demoralizeAction.Target).WithAdditionalConditionOnTargetCreature((Creature attacker, Creature defender) =>
@@ -472,6 +486,16 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger.Ways
                                     createADiversion.Name = "Raconteur's Reload (Diversion)";
                                     createADiversion.Illustration = new SideBySideIllustration(item.Illustration, createADiversion.Illustration);
                                     createADiversion.Description = "Interact to reload and then attempt a Deception check to Create a Diversion.\n\n" + createADiversion.Description;
+
+                                    createADiversion.WithGoodnessAgainstEnemy((Target target, Creature attacker, Creature defender) =>
+                                    {
+                                        if (FirearmUtilities.IsItemLoaded(item))
+                                        {
+                                            return AIConstants.NEVER;
+                                        }
+
+                                        return AIConstants.EXTREMELY_PREFERRED;
+                                    });
 
                                     if (createADiversion.Target != null && createADiversion.Target is MultipleCreatureTargetsTarget createADiversionTarget)
                                     {
@@ -590,42 +614,48 @@ namespace Dawnsbury.Mods.Feats.Classes.Gunslinger.Ways
             {
                 if (creature.Level >= 9)
                 {
-                    creature.AddQEffect(new QEffect("Pistoler's Retort", "Make a ranged Strike when a fow critically fails an attack.")
-                    {
-                        AfterYouAreTargeted = async (QEffect afterTarget, CombatAction action) =>
-                        {
-                            Creature owner = afterTarget.Owner;
-                            Creature attacker = action.Owner;
-                            if (attacker != null && owner.HasLineOfEffectTo(attacker) < CoverKind.Blocked)
-                            {
-                                Item[] itemsThatCanBeUsedInReaciton = owner.HeldItems.Where(item => FirearmUtilities.IsItemFirearmOrCrossbow(item, true) && item.WeaponProperties != null && attacker.DistanceTo(owner) <= item.WeaponProperties.RangeIncrement).ToArray();
-                                if (action.ChosenTargets.GetResultFor(owner) == CheckResult.CriticalFailure && (action.HasTrait(Trait.Strike) || (action.SpellcastingSource != null && action.HasTrait(Trait.Attack))) && itemsThatCanBeUsedInReaciton.Length > 0)
-                                {
-                                    if (itemsThatCanBeUsedInReaciton.Length == 1)
-                                    {
-                                        Item itemBeingUsed = itemsThatCanBeUsedInReaciton[0];
-                                        if (await owner.AskToUseReaction($"Use your reaction to make a Strike with {itemBeingUsed.Name} against {attacker.Name}?", itemBeingUsed.Illustration))
-                                        {
-                                            await owner.MakeStrike(attacker, itemBeingUsed, 0);
-                                        }
-                                    }
-                                    else
-                                    {
-                                        Item selectedItem = itemsThatCanBeUsedInReaciton[0];
-                                        ChoiceButtonOption choice = await owner.AskForChoiceAmongButtons(selectedItem.Illustration, $"Use your reaction to make a Strike against {attacker.Name}?", itemsThatCanBeUsedInReaciton.Select(item => item.Name).ToList().Append("Pass").ToArray());
-                                        if (choice.Index != itemsThatCanBeUsedInReaciton.Length)
-                                        {
-                                            selectedItem = itemsThatCanBeUsedInReaciton[choice.Index];
-                                            owner.Actions.UseUpReaction();
-                                            await owner.MakeStrike(attacker, selectedItem, 0);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    });
+                    creature.AddQEffect(new QEffect().WithPistolerosPistolersRetortLogic());
                 }
             });
+        }
+
+        public static QEffect WithPistolerosPistolersRetortLogic(this QEffect pistolersRetortEffect)
+        {
+            pistolersRetortEffect.Name = "Pistoler's Retort";
+            pistolersRetortEffect.Description = "Make a ranged Strike when a fow critically fails an attack.";
+            pistolersRetortEffect.AfterYouAreTargeted = async (QEffect afterTarget, CombatAction action) =>
+            {
+                Creature owner = afterTarget.Owner;
+                Creature attacker = action.Owner;
+                if (attacker != null && owner.HasLineOfEffectTo(attacker) < CoverKind.Blocked)
+                {
+                    Item[] itemsThatCanBeUsedInReaciton = owner.HeldItems.Where(item => FirearmUtilities.IsItemFirearmOrCrossbow(item, true) && item.WeaponProperties != null && attacker.DistanceTo(owner) <= item.WeaponProperties.RangeIncrement).ToArray();
+                    if (action.ChosenTargets.GetResultFor(owner) == CheckResult.CriticalFailure && (action.HasTrait(Trait.Strike) || (action.SpellcastingSource != null && action.HasTrait(Trait.Attack))) && itemsThatCanBeUsedInReaciton.Length > 0)
+                    {
+                        if (itemsThatCanBeUsedInReaciton.Length == 1)
+                        {
+                            Item itemBeingUsed = itemsThatCanBeUsedInReaciton[0];
+                            if (await owner.AskToUseReaction($"Use your reaction to make a Strike with {itemBeingUsed.Name} against {attacker.Name}?", itemBeingUsed.Illustration))
+                            {
+                                await owner.MakeStrike(attacker, itemBeingUsed, 0);
+                            }
+                        }
+                        else
+                        {
+                            Item selectedItem = itemsThatCanBeUsedInReaciton[0];
+                            ChoiceButtonOption choice = await owner.AskForChoiceAmongButtons(selectedItem.Illustration, $"Use your reaction to make a Strike against {attacker.Name}?", itemsThatCanBeUsedInReaciton.Select(item => item.Name).ToList().Append("Pass").ToArray());
+                            if (choice.Index != itemsThatCanBeUsedInReaciton.Length)
+                            {
+                                selectedItem = itemsThatCanBeUsedInReaciton[choice.Index];
+                                owner.Actions.UseUpReaction();
+                                await owner.MakeStrike(attacker, selectedItem, 0);
+                            }
+                        }
+                    }
+                }
+            };
+
+            return pistolersRetortEffect;
         }
 
         /// <summary>

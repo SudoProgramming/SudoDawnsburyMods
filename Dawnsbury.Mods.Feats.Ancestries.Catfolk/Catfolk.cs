@@ -25,6 +25,7 @@ using Dawnsbury.Core.Mechanics.Targeting;
 using Dawnsbury.Core.Mechanics.Treasure;
 using Dawnsbury.Core.Possibilities;
 using Dawnsbury.Core.Roller;
+using Dawnsbury.Core.StatBlocks.Monsters.L15;
 using Dawnsbury.Core.Tiles;
 using Dawnsbury.Modding;
 using Dawnsbury.Mods.Feats.Ancestries.Catfolk.RegisteredComponents;
@@ -240,15 +241,7 @@ namespace Dawnsbury.Mods.Feats.Ancestries.Catfolk
             // Adds a permanent effect to have a bonus to escape.
             flexibleCatfolkFeat.WithPermanentQEffect("+1 Circumstance to Escape checks.", delegate (QEffect self)
             {
-                self.BonusToAttackRolls = (QEffect bonusToAttack, CombatAction action, Creature? target) =>
-                {
-                    if (action.ActionId == ActionId.Escape)
-                    {
-                        return new Bonus(1, BonusType.Circumstance, "Flexible Catfolk", true);
-                    }
-
-                    return null;
-                };
+                self.WithFlexibleCatfolkLogic();
             });
         }
 
@@ -322,18 +315,7 @@ namespace Dawnsbury.Mods.Feats.Ancestries.Catfolk
             // Adds a temporary HP at the start of each encounter
             catNapFeat.WithPermanentQEffect("Gain Temp HP equal to your level at the start of each encounter.", delegate (QEffect self)
             {
-                self.StartOfCombat = async (QEffect startOfCombat) =>
-                {
-                    Creature owner = startOfCombat.Owner;
-                    int tempHPAmount = owner.Level;
-                    if (owner.HasFeat(CatfolkFeatNames.ComfortableCatNap) && !owner.PersistentUsedUpResources.UsedUpActions.Contains("Comfortable Cat Nap"))
-                    {
-                        owner.PersistentUsedUpResources.UsedUpActions.Add("Comfortable Cat Nap");
-                        tempHPAmount = 2 * tempHPAmount;
-                    }
-
-                    owner.GainTemporaryHP(tempHPAmount);
-                };
+                self.WithCatNapLogic();
             });
         }
 
@@ -720,30 +702,81 @@ namespace Dawnsbury.Mods.Feats.Ancestries.Catfolk
         {
             caterwaulFeat.WithPermanentQEffect("An ally that would be reduced to 0 HP is instead kept at 1.", delegate (QEffect self)
             {
-                self.StateCheckWithVisibleChanges = async (QEffect stateCheck) =>
-                {
-                    Creature owner = stateCheck.Owner;
-                    foreach (Creature ally in owner.Battle.AllCreatures.Where(creature => owner.FriendOfAndNotSelf(creature)))
-                    {
-                        ally.AddQEffect(new QEffect(ExpirationCondition.Ephemeral)
-                        {
-                            YouAreDealtLethalDamage = async (QEffect youAreDealtLethalDamage, Creature attacker, DamageStuff damageStuff, Creature defender) =>
-                            {
-                                int woundedValue = (defender.QEffects.FirstOrDefault(qf => qf.Id == QEffectId.Wounded)?.Value) ?? 0;
-                                if (damageStuff.Amount >= defender.HP && defender.DistanceTo(owner) <= 6 && owner.HasLineOfEffectTo(defender) < CoverKind.Blocked && !owner.PersistentUsedUpResources.UsedUpActions.Contains("Caterwaul") && owner.Actions.CanTakeReaction() && await owner.AskToUseReaction($"{defender.Name} is about to be reduced to 0 HP. Do you want to use Caterwaul to instead keep them at 1 HP and become wounded {woundedValue + 1}?"))
-                                {
-                                    owner.PersistentUsedUpResources.UsedUpActions.Add("Caterwaul");
-                                    int permissibleDamage = defender.HP - 1;
-                                    defender.IncreaseWounded();
-                                    return new SetToTargetNumberModification(permissibleDamage, "Caterwaul");
-                                }
-
-                                return null;
-                            },
-                        });
-                    }
-                };
+                self.WithCaterwaulLogic();
             });
+        }
+
+        public static void AddMirrorEntityLogic()
+        {
+            MirrorEntity.RegisterAncestryTemplate(CatfolkTraits.Catfolk, (Creature mirrorEntity) =>
+            {
+                mirrorEntity.AddQEffect(MirrorEntity.AncestryDefenseBonus(Defense.Reflex));
+                mirrorEntity.AddQEffect(new QEffect("Flexible Catfolk", "+1 Circumstance to Escape checks.") {Innate = true}.WithFlexibleCatfolkLogic());
+                mirrorEntity.AddQEffect(new QEffect("Cat Nap", "Gain Temp HP equal to your level at the start of each encounter.") { Innate = true }.WithCatNapLogic());
+                mirrorEntity.AddQEffect(new QEffect("Caterwaul {icon:Reaction}", "An ally that would be reduced to 0 HP is instead kept at 1.") { Innate = true }.WithCaterwaulLogic());
+            });
+        }
+
+        private static QEffect WithFlexibleCatfolkLogic (this QEffect flexibleCatEffect)
+        {
+            flexibleCatEffect.BonusToAttackRolls = (QEffect bonusToAttack, CombatAction action, Creature? target) =>
+            {
+                if (action.ActionId == ActionId.Escape)
+                {
+                    return new Bonus(1, BonusType.Circumstance, "Flexible Catfolk", true);
+                }
+
+                return null;
+            };
+
+            return flexibleCatEffect;
+        }
+
+        private static QEffect WithCatNapLogic(this QEffect catNapEffect)
+        {
+            catNapEffect.StartOfCombat = async (QEffect startOfCombat) =>
+            {
+                Creature owner = startOfCombat.Owner;
+                int tempHPAmount = owner.Level;
+                if (owner.HasFeat(CatfolkFeatNames.ComfortableCatNap) && !owner.PersistentUsedUpResources.UsedUpActions.Contains("Comfortable Cat Nap"))
+                {
+                    owner.PersistentUsedUpResources.UsedUpActions.Add("Comfortable Cat Nap");
+                    tempHPAmount = 2 * tempHPAmount;
+                }
+
+                owner.GainTemporaryHP(tempHPAmount);
+            };
+
+            return catNapEffect;
+        }
+
+        private static QEffect WithCaterwaulLogic(this QEffect caterwaulEffect)
+        {
+            caterwaulEffect.StateCheckWithVisibleChanges = async (QEffect stateCheck) =>
+            {
+                Creature owner = stateCheck.Owner;
+                foreach (Creature ally in owner.Battle.AllCreatures.Where(creature => owner.FriendOfAndNotSelf(creature)))
+                {
+                    ally.AddQEffect(new QEffect(ExpirationCondition.Ephemeral)
+                    {
+                        YouAreDealtLethalDamage = async (QEffect youAreDealtLethalDamage, Creature attacker, DamageStuff damageStuff, Creature defender) =>
+                        {
+                            int woundedValue = (defender.QEffects.FirstOrDefault(qf => qf.Id == QEffectId.Wounded)?.Value) ?? 0;
+                            if (damageStuff.Amount >= defender.HP && defender.DistanceTo(owner) <= 6 && owner.HasLineOfEffectTo(defender) < CoverKind.Blocked && !owner.PersistentUsedUpResources.UsedUpActions.Contains("Caterwaul") && owner.Actions.CanTakeReaction() && await owner.AskToUseReaction($"{defender.Name} is about to be reduced to 0 HP. Do you want to use Caterwaul to instead keep them at 1 HP and become wounded {woundedValue + 1}?"))
+                            {
+                                owner.PersistentUsedUpResources.UsedUpActions.Add("Caterwaul");
+                                int permissibleDamage = defender.HP - 1;
+                                defender.IncreaseWounded();
+                                return new SetToTargetNumberModification(permissibleDamage, "Caterwaul");
+                            }
+
+                            return null;
+                        },
+                    });
+                }
+            };
+
+            return caterwaulEffect;
         }
     }
 }

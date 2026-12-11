@@ -1,4 +1,10 @@
-﻿using Dawnsbury.Auxiliary;
+﻿using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
+using Dawnsbury.Auxiliary;
 using Dawnsbury.Core;
 using Dawnsbury.Core.Animations.Movement;
 using Dawnsbury.Core.CharacterBuilder.AbilityScores;
@@ -20,15 +26,10 @@ using Dawnsbury.Core.Mechanics.Targeting;
 using Dawnsbury.Core.Mechanics.Treasure;
 using Dawnsbury.Core.Possibilities;
 using Dawnsbury.Core.Roller;
+using Dawnsbury.Core.StatBlocks.Monsters.L15;
 using Dawnsbury.Core.Tiles;
 using Dawnsbury.Modding;
 using Dawnsbury.Mods.Feats.Ancestries.Ratfolk.RegisteredComponents;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Reflection;
-using System.Runtime.CompilerServices;
-using System.Threading.Tasks;
 using static Dawnsbury.Core.CharacterBuilder.FeatsDb.TrueFeatDb.BarbarianFeatsDb.AnimalInstinctFeat;
 using static Dawnsbury.Delegates;
 
@@ -67,7 +68,7 @@ namespace Dawnsbury.Mods.Feats.Ancestries.Ratfolk
             yield return shadowRatFeat;
 
             // Creates and adds the logic for the Snow Rat heritage
-            HeritageSelectionFeat snowRatFeat = new HeritageSelectionFeat(RatfolkFeatNames.SnowRat, "You have a thicker coat and bulkier frame to defend against the cold.", "You gain you cold resistance equal to half your level (minimum 1).");
+            HeritageSelectionFeat snowRatFeat = new HeritageSelectionFeat(RatfolkFeatNames.SnowRat, "You have a thicker coat and bulkier frame to defend against the cold.", "You gain cold resistance equal to half your level (minimum 1).");
             AddSnowRatLogic(snowRatFeat);
             yield return snowRatFeat;
 
@@ -297,8 +298,7 @@ namespace Dawnsbury.Mods.Feats.Ancestries.Ratfolk
             // Adds a permanent effect to gain half level cold resistance
             snowRat.WithPermanentQEffect("Cold Resistance", delegate (QEffect self)
             {
-                int resistence = Math.Max((self.Owner.Level / 2), 1);
-                self.Owner.WeaknessAndResistance.AddResistance(DamageKind.Cold, resistence);
+                self.WithSnowRatLogic();
             });
         }
 
@@ -370,74 +370,7 @@ namespace Dawnsbury.Mods.Feats.Ancestries.Ratfolk
             // Adds a permanent effect that gives the user +1 circumstance to AC against creatures tumbled through
             tumblingTricksterFeat.WithPermanentQEffect("+1 Circumstance to AC after Tumble Through", delegate (QEffect self)
             {
-                // As you begin striding a tracking effect is added if a tumble through is needed
-                self.YouBeginAction = async (QEffect tumblingTrickersEffect, CombatAction action) =>
-                {
-                    Creature? tumbleThroughCreature = null;
-
-                    if (action.Name == "Tumble Through" && action.ChosenTargets != null && action.ChosenTargets.ChosenCreature != null)
-                    {
-                        tumbleThroughCreature = action.ChosenTargets.ChosenCreature;
-                    }
-
-                    // Checks that the action is a Stride and that the chosen tile is valid
-                    else  if (action.ActionId == ActionId.Stride && action.ChosenTargets != null && action.ChosenTargets.ChosenTile != null && !tumblingTrickersEffect.Owner.HasEffect(RatfolkQEIDs.TumblingTrickster))
-                    {
-                        // Uses the Pathfinding to determine if the path will go through a creature requiring a Tumble Through
-                        tumbleThroughCreature = await GetTumbleThroughCreature(tumblingTrickersEffect.Owner, action.ChosenTargets.ChosenTile);
-                    }
-
-                    // If a tumble through is needed from Pathfinding a tracking effect is added that will be checked after movement is complete
-                    // The two details we need to remember are the starting tile (Tuple item 1) and the creature tumbled through (Tuple item 2)
-                    if (tumbleThroughCreature != null)
-                    {
-                        tumblingTrickersEffect.Owner.AddQEffect(new QEffect(ExpirationCondition.EphemeralAtEndOfImmediateAction)
-                        {
-                            Id = RatfolkQEIDs.TumblingTrickster,
-                            Tag = new Tuple<CombatAction, Creature> (action, tumbleThroughCreature)
-                        });
-                    }
-                };
-
-                // After a stride is complete the tracking effect placed before striding is checked and a bonus might be set
-                self.AfterYouTakeAction = async (QEffect postTumbleThrough, CombatAction action) =>
-                {
-                    if (action.ActionId == ActionId.Stride && action.ChosenTargets != null && action.ChosenTargets.ChosenTile != null)
-                    {
-                        // The tumbling trickster tracking effect set before striding is gathered and extrapolates the tag named into tumbleDetails. Then the starting tile and the current tile are checked. If they are the same the tumble through failed
-                        QEffect? tumblingEffect = postTumbleThrough.Owner.QEffects.FirstOrDefault(qe => qe.Id == RatfolkQEIDs.TumblingTrickster);
-
-                        if (tumblingEffect != null && tumblingEffect.Tag is Tuple<CombatAction, Creature> tumbleDetails)
-                        {
-                            Creature? creatureForBonus = null;
-                            CombatAction tumbleAction = tumbleDetails.Item1;
-                            if (tumbleAction.Name == "Tumble Through" && tumbleAction.CheckResult >= CheckResult.Success)
-                            {
-                                creatureForBonus = tumbleDetails.Item2;
-                            }
-                            else if (tumbleAction.ActionId == ActionId.Stride && action.ChosenTargets.ChosenTile == postTumbleThrough.Owner.Occupies)
-                            {
-                                creatureForBonus = tumbleDetails.Item2;
-                            }
-                            if (creatureForBonus != null)
-                            {
-                                // A successful tumble through means an effect bonus is added for AC when that creature attacks
-                                postTumbleThrough.Owner.AddQEffect(new QEffect(ExpirationCondition.ExpiresAtStartOfYourTurn)
-                                {
-                                    BonusToDefenses = (QEffect bonusToAC, CombatAction? action, Defense defense) =>
-                                    {
-                                        if (defense == Defense.AC && action != null && action.Owner != null && action.Owner == creatureForBonus)
-                                        {
-                                            return new Bonus(1, BonusType.Circumstance, "Tumbling Trickster", true);
-                                        }
-
-                                        return null;
-                                    }
-                                });
-                            }
-                        }
-                    }
-                };
+                self.WithTumblingTricksterLogic();
             });
         }
 
@@ -469,26 +402,7 @@ namespace Dawnsbury.Mods.Feats.Ancestries.Ratfolk
         {
             corneredFuryFeat.WithPermanentQEffect("Foe's are flat-footed for a round if they critically hit you.", delegate (QEffect self)
             {
-                self.AfterYouTakeDamage = async (QEffect qeffect, int amount, DamageKind kind, CombatAction? action, bool critical) =>
-                {
-                    if (action != null && action.HasTrait(Trait.Attack) && action.CheckResult == CheckResult.CriticalSuccess)
-                    {
-                        QEffect flatFooted = QEffect.FlatFooted("Cornered Fury");
-                        flatFooted.IsFlatFootedTo = (QEffect qf, Creature? attacker, CombatAction? power) =>
-                        {
-                            if (attacker != null && attacker == qeffect.Owner)
-                            {
-                                return "Cornered Fury";
-                            }
-
-                            return null;
-                        };
-                        flatFooted.Name += " (Cornered Fury)";
-                        flatFooted.Description = $"You have a -2 circumstance penalty to AC against {qeffect.Owner.Name} until the start of your next turn.";
-                        flatFooted.ExpiresAt = ExpirationCondition.ExpiresAtStartOfYourTurn;
-                        action.Owner.AddQEffect(flatFooted);
-                    }
-                };
+                self.WithCorneredFuryLogic();
             });
         }
 
@@ -694,6 +608,130 @@ namespace Dawnsbury.Mods.Feats.Ancestries.Ratfolk
             {
                 self.Id = QEffectId.SwiftSneak;
             });
+        }
+
+        public static void AddMirrorEntityLogic()
+        {
+            MirrorEntity.RegisterAncestryTemplate(RatfolkTraits.Ratfolk, (Creature mirrorEntity) =>
+            {
+                mirrorEntity.AddQEffect(MirrorEntity.AncestryDefenseBonus(Defense.Reflex));
+                mirrorEntity.AddQEffect(new QEffect("Snow Rat", "You gain {Blue}" + (int)Math.Floor(mirrorEntity.Level / 2.0) + "{/Blue} cold resistance") { Innate = true }.WithSnowRatLogic(mirrorEntity));
+                mirrorEntity.AddQEffect(new QEffect("Cornered Fury", "Foe's are flat-footed for a round if they critically hit you.") { Innate = true }.WithCorneredFuryLogic());
+                mirrorEntity.AddQEffect(new QEffect("Tumbling Trickster", "+1 Circumstance to AC after Tumble Through") { Innate = true });
+            });
+        }
+
+        private static QEffect WithSnowRatLogic(this QEffect snowRatEffect, Creature? creature = null)
+        {
+            if (creature == null)
+            {
+                creature = snowRatEffect.Owner;
+            }
+
+            int resistence = Math.Max((creature.Level / 2), 1);
+            creature.WeaknessAndResistance.AddResistance(DamageKind.Cold, resistence);
+
+            return snowRatEffect;
+        }
+
+        private static QEffect WithCorneredFuryLogic(this QEffect corneredFuryEffect)
+        {
+            corneredFuryEffect.AfterYouTakeDamage = async (QEffect qeffect, int amount, DamageKind kind, CombatAction? action, bool critical) =>
+            {
+                if (action != null && action.HasTrait(Trait.Attack) && action.CheckResult == CheckResult.CriticalSuccess)
+                {
+                    QEffect flatFooted = QEffect.FlatFooted("Cornered Fury");
+                    flatFooted.IsFlatFootedTo = (QEffect qf, Creature? attacker, CombatAction? power) =>
+                    {
+                        if (attacker != null && attacker == qeffect.Owner)
+                        {
+                            return "Cornered Fury";
+                        }
+
+                        return null;
+                    };
+                    flatFooted.Name += " (Cornered Fury)";
+                    flatFooted.Description = $"You have a -2 circumstance penalty to AC against {qeffect.Owner.Name} until the start of your next turn.";
+                    flatFooted.ExpiresAt = ExpirationCondition.ExpiresAtStartOfYourTurn;
+                    action.Owner.AddQEffect(flatFooted);
+                }
+            };
+
+            return corneredFuryEffect;
+        }
+
+        private static QEffect WithTumblingTricksterLogic(this QEffect tumblingTricksteryEffect)
+        {
+            // As you begin striding a tracking effect is added if a tumble through is needed
+            tumblingTricksteryEffect.YouBeginAction = async (QEffect tumblingTrickersEffect, CombatAction action) =>
+            {
+                Creature? tumbleThroughCreature = null;
+
+                if (action.Name == "Tumble Through" && action.ChosenTargets != null && action.ChosenTargets.ChosenCreature != null)
+                {
+                    tumbleThroughCreature = action.ChosenTargets.ChosenCreature;
+                }
+
+                // Checks that the action is a Stride and that the chosen tile is valid
+                else if (action.ActionId == ActionId.Stride && action.ChosenTargets != null && action.ChosenTargets.ChosenTile != null && !tumblingTrickersEffect.Owner.HasEffect(RatfolkQEIDs.TumblingTrickster))
+                {
+                    // Uses the Pathfinding to determine if the path will go through a creature requiring a Tumble Through
+                    tumbleThroughCreature = await GetTumbleThroughCreature(tumblingTrickersEffect.Owner, action.ChosenTargets.ChosenTile);
+                }
+
+                // If a tumble through is needed from Pathfinding a tracking effect is added that will be checked after movement is complete
+                // The two details we need to remember are the starting tile (Tuple item 1) and the creature tumbled through (Tuple item 2)
+                if (tumbleThroughCreature != null)
+                {
+                    tumblingTrickersEffect.Owner.AddQEffect(new QEffect(ExpirationCondition.EphemeralAtEndOfImmediateAction)
+                    {
+                        Id = RatfolkQEIDs.TumblingTrickster,
+                        Tag = new Tuple<CombatAction, Creature>(action, tumbleThroughCreature)
+                    });
+                }
+            };
+
+            // After a stride is complete the tracking effect placed before striding is checked and a bonus might be set
+            tumblingTricksteryEffect.AfterYouTakeAction = async (QEffect postTumbleThrough, CombatAction action) =>
+            {
+                if (action.ActionId == ActionId.Stride && action.ChosenTargets != null && action.ChosenTargets.ChosenTile != null)
+                {
+                    // The tumbling trickster tracking effect set before striding is gathered and extrapolates the tag named into tumbleDetails. Then the starting tile and the current tile are checked. If they are the same the tumble through failed
+                    QEffect? tumblingEffect = postTumbleThrough.Owner.QEffects.FirstOrDefault(qe => qe.Id == RatfolkQEIDs.TumblingTrickster);
+
+                    if (tumblingEffect != null && tumblingEffect.Tag is Tuple<CombatAction, Creature> tumbleDetails)
+                    {
+                        Creature? creatureForBonus = null;
+                        CombatAction tumbleAction = tumbleDetails.Item1;
+                        if (tumbleAction.Name == "Tumble Through" && tumbleAction.CheckResult >= CheckResult.Success)
+                        {
+                            creatureForBonus = tumbleDetails.Item2;
+                        }
+                        else if (tumbleAction.ActionId == ActionId.Stride && action.ChosenTargets.ChosenTile == postTumbleThrough.Owner.Occupies)
+                        {
+                            creatureForBonus = tumbleDetails.Item2;
+                        }
+                        if (creatureForBonus != null)
+                        {
+                            // A successful tumble through means an effect bonus is added for AC when that creature attacks
+                            postTumbleThrough.Owner.AddQEffect(new QEffect(ExpirationCondition.ExpiresAtStartOfYourTurn)
+                            {
+                                BonusToDefenses = (QEffect bonusToAC, CombatAction? action, Defense defense) =>
+                                {
+                                    if (defense == Defense.AC && action != null && action.Owner != null && action.Owner == creatureForBonus)
+                                    {
+                                        return new Bonus(1, BonusType.Circumstance, "Tumbling Trickster", true);
+                                    }
+
+                                    return null;
+                                }
+                            });
+                        }
+                    }
+                }
+            };
+
+            return tumblingTricksteryEffect;
         }
 
         /// <summary>
